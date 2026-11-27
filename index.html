@@ -144,6 +144,12 @@
             <input id="editPhotoNoseToggle" type="checkbox" checked class="rounded accent-cyan-400" />
             <span class="text-cyan-300">可拖鼻翼点</span>
           </label>
+          <select id="faceAnalysisModeSelect" title="诊断视图不修改原照与贴图" class="max-w-[112px] bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-[10px] text-slate-200">
+            <option value="photo">原照</option>
+            <option value="gray">灰度结构</option>
+            <option value="light">光影分布</option>
+            <option value="edges">轮廓/边缘</option>
+          </select>
           <button id="reSolveBtn" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 cursor-pointer">
             重算
           </button>
@@ -558,6 +564,8 @@
 
       // 原始照片只读缓存（绝不做破坏性缩放或拉宽）
       photoCanvas: null,
+      photoAnalysisCanvases: {},
+      photoAnalysisMode: 'photo',
       photoPixels: null,
       photoW: 0,
       photoH: 0,
@@ -2228,6 +2236,33 @@
       return { scale, ox, oy };
     }
 
+    // 只生成诊断副本，不修改原始照片、关键点或最终贴图。光影图是二维亮度线索，不等于真实深度。
+    function getPhotoAnalysisCanvas(mode) {
+      if (!state.photoCanvas || mode === 'photo') return state.photoCanvas;
+      if (state.photoAnalysisCanvases[mode]) return state.photoAnalysisCanvases[mode];
+      const w=state.photoW,h=state.photoH;
+      const out=makeCanvas(w,h),octx=out.getContext('2d',{willReadFrequently:true});
+      octx.drawImage(state.photoCanvas,0,0);
+      const image=octx.getImageData(0,0,w,h),src=image.data;
+      const lum=new Float32Array(w*h);
+      for(let i=0,p=0;i<src.length;i+=4,p++) lum[p]=0.2126*src[i]+0.7152*src[i+1]+0.0722*src[i+2];
+      if(mode==='gray'){
+        for(let p=0,i=0;p<lum.length;p++,i+=4){const v=lum[p];src[i]=src[i+1]=src[i+2]=v;}
+      } else if(mode==='light'){
+        // 蓝色=暗部，灰=中间调，暖黄=高光；仅用于观察照片光照分布。
+        for(let p=0,i=0;p<lum.length;p++,i+=4){const t=lum[p]/255;let r,g,b;
+          if(t<0.42){const q=t/0.42;r=24+20*q;g=55+75*q;b=115+105*q;}
+          else if(t<0.72){const q=(t-0.42)/0.30;r=44+150*q;g=130+65*q;b=220-145*q;}
+          else {const q=(t-0.72)/0.28;r=194+61*q;g=195+60*q;b=75+165*q;}
+          src[i]=r;src[i+1]=g;src[i+2]=b;
+        }
+      } else if(mode==='edges'){
+        const at=(x,y)=>lum[Math.max(0,Math.min(h-1,y))*w+Math.max(0,Math.min(w-1,x))];
+        for(let y=0;y<h;y++)for(let x=0;x<w;x++){const gx=-at(x-1,y-1)+at(x+1,y-1)-2*at(x-1,y)+2*at(x+1,y)-at(x-1,y+1)+at(x+1,y+1);const gy=-at(x-1,y-1)-2*at(x,y-1)-at(x+1,y-1)+at(x-1,y+1)+2*at(x,y+1)+at(x+1,y+1);const v=Math.min(255,Math.hypot(gx,gy)*0.65);const i=(y*w+x)*4;src[i]=v;src[i+1]=Math.min(255,v*1.05);src[i+2]=Math.min(255,v*1.18);}
+      }
+      octx.putImageData(image,0,0);state.photoAnalysisCanvases[mode]=out;return out;
+    }
+
     function renderPhotoSpaceCanvas() {
       const canvas = document.getElementById('alignCanvas');
       const ctx = canvas.getContext('2d');
@@ -2253,7 +2288,8 @@
       }
 
       const { scale, ox, oy } = getPhotoCanvasTransform();
-      ctx.drawImage(state.photoCanvas, ox, oy, state.photoW * scale, state.photoH * scale);
+      const analysisCanvas = getPhotoAnalysisCanvas(state.photoAnalysisMode);
+      ctx.drawImage(analysisCanvas || state.photoCanvas, ox, oy, state.photoW * scale, state.photoH * scale);
 
       const toC = (x, y) => [ox + x * scale, oy + y * scale];
 
@@ -3114,6 +3150,7 @@
       ctx.drawImage(img, 0, 0, w, h);
 
       state.photoCanvas = c;
+      state.photoAnalysisCanvases = {};
       state.photoW = w;
       state.photoH = h;
       state.photoPixels = ctx.getImageData(0, 0, w, h).data;
@@ -3308,6 +3345,10 @@
         document.getElementById(id).addEventListener('change', renderMiddleUvPanel);
       });
       document.getElementById('heatmapModeSelect').addEventListener('change', renderMiddleUvPanel);
+      document.getElementById('faceAnalysisModeSelect').addEventListener('change', e => {
+        state.photoAnalysisMode=e.target.value;
+        renderPhotoSpaceCanvas();
+      });
       document.getElementById('textureViewSelect').addEventListener('change', e => {
         state.activeTextureView = e.target.value;
         renderMiddleUvPanel();
