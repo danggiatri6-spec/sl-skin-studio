@@ -10,6 +10,10 @@ A browser-based skin photo-to-UV texture studio for Second Life and OpenSim.
 - Inspect distortion and UV mask visualizations.
 - Export 1024 × 1024 PNG textures.
 
+## Hosting
+
+The repository includes a GitHub Actions workflow that publishes the site to GitHub Pages.
+
 ## Run
 
 Open the GitHub Pages site in a modern desktop browser. The app loads MediaPipe, Three.js and model assets from public CDNs, so an internet connection is required for the first load.
