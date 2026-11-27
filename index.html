@@ -644,6 +644,7 @@
         headTexture: null,
         headMaterials: [],
         topologyRegionCanvas: makeCanvas(TEX_SIZE, TEX_SIZE),
+        topologyGeodesicCanvas: makeCanvas(TEX_SIZE, TEX_SIZE),
         topologyManifest: null,
         flipUvY: false
       }
@@ -2804,6 +2805,7 @@
             uv:uvPoints,
             center:[center.x,center.y,center.z],
             normal:[normal.x,normal.y,normal.z],
+            worldVertices:[[vA.x,vA.y,vA.z],[vB.x,vB.y,vB.z],[vC.x,vC.y,vC.z]],
             adjacent:[],
             component:-1
           });
@@ -2874,8 +2876,10 @@
       }
 
       const adjacencyCount=records.reduce((sum,tri)=>sum+tri.adjacent.length,0);
+      const geodesicInfo=buildGeodesicLandmarkRegions(records,maxDim);
+      for (const tri of records) delete tri.worldVertices;
       state.three.topologyManifest={
-        schema:'sl-skin-studio-uv-topology-v2',
+        schema:'sl-skin-studio-uv-topology-v3',
         canvas:{width:TEX_SIZE,height:TEX_SIZE},
         uvRasterConvention:'x=u*width; y=(1-v)*height; verify against the selected SL template before automated compositing',
         frontDirection:'+Z after automatic yaw alignment',
@@ -2895,9 +2899,124 @@
           stitchedSharedEdgeCount:stitchedEdgeCount
         },
         counts,
+        geodesic:geodesicInfo,
         triangles:records
       };
       return state.three.topologyManifest;
+    }
+
+    // 将 UV 控制点投影到最近的前脸三角面，再沿 3D 邻接图计算表面测地距离。
+    // 输出连续距离值与最近种子组；不把它伪装成精确的解剖学分割。
+    function buildGeodesicLandmarkRegions(records, modelScale) {
+      const groups=['brow','eye','nose','mouth','frame'];
+      const colors={brow:'#a78bfa',eye:'#34d399',nose:'#22d3ee',mouth:'#f472b6',frame:'#fbbf24'};
+      const seedsByGroup=Object.fromEntries(groups.map(g=>[g,[]]));
+      const pts=getEffectiveUvPts();
+      const clampBary=(a,b,c)=>{
+        const w=[Math.max(0,a),Math.max(0,b),Math.max(0,c)];
+        const sum=w[0]+w[1]+w[2];
+        return sum>1e-10?w.map(v=>v/sum):[1/3,1/3,1/3];
+      };
+      const barycentric=(p,a,b,c)=>{
+        const v0=[b[0]-a[0],b[1]-a[1]],v1=[c[0]-a[0],c[1]-a[1]],v2=[p[0]-a[0],p[1]-a[1]];
+        const d00=v0[0]*v0[0]+v0[1]*v0[1],d01=v0[0]*v1[0]+v0[1]*v1[1];
+        const d11=v1[0]*v1[0]+v1[1]*v1[1],d20=v2[0]*v0[0]+v2[1]*v0[1],d21=v2[0]*v1[0]+v2[1]*v1[1];
+        const den=d00*d11-d01*d01;
+        if(Math.abs(den)<1e-14)return [1/3,1/3,1/3];
+        const v=(d11*d20-d01*d21)/den,w=(d00*d21-d01*d20)/den;
+        return clampBary(1-v-w,v,w);
+      };
+      const mappedSeeds=[];
+      for(const spec of CONTROL_POINTS_SPEC){
+        const target=pts[spec.id];
+        if(!target||!seedsByGroup[spec.group])continue;
+        const p=[target.u,target.v];
+        let best=null;
+        for(const tri of records){
+          if(tri.normal[2]<0.02)continue;
+          const weights=barycentric(p,tri.uv[0],tri.uv[1],tri.uv[2]);
+          const cu=tri.uv[0][0]*weights[0]+tri.uv[1][0]*weights[1]+tri.uv[2][0]*weights[2];
+          const cv=tri.uv[0][1]*weights[0]+tri.uv[1][1]*weights[1]+tri.uv[2][1]*weights[2];
+          const du=cu-p[0],dv=cv-p[1],dist=du*du+dv*dv;
+          const frontPenalty=tri.normal[2]>0.2?0:1e-5;
+          const score=dist+frontPenalty;
+          if(!best||score<best.score)best={tri,weights,score,uvDistance:Math.sqrt(dist)};
+        }
+        if(!best)continue;
+        const w=best.weights;
+        const world=[0,1,2].map(k=>best.tri.worldVertices[0][k]*w[0]+best.tri.worldVertices[1][k]*w[1]+best.tri.worldVertices[2][k]*w[2]);
+        const seed={id:spec.id,label:spec.label,group:spec.group,uv:p,triangle:best.tri.id,barycentric:w,world,uvDistance:best.uvDistance};
+        seedsByGroup[spec.group].push(seed);
+        mappedSeeds.push(seed);
+      }
+
+      class MinHeap {
+        constructor(){this.a=[];}
+        push(item){const a=this.a;a.push(item);let i=a.length-1;while(i>0){const p=(i-1)>>1;if(a[p].d<=item.d)break;a[i]=a[p];i=p;}a[i]=item;}
+        pop(){const a=this.a;if(!a.length)return null;const root=a[0],last=a.pop();if(a.length){let i=0;while(true){let l=i*2+1,r=l+1,m=i;if(l<a.length&&a[l].d<a[m].d)m=l;if(r<a.length&&a[r].d<a[m].d)m=r;if(m===i)break;a[i]=a[m];i=m;}a[i]=last;}return root;}
+        get length(){return this.a.length;}
+      }
+
+      const distanceByGroup={};
+      for(const group of groups){
+        const dist=new Float64Array(records.length);dist.fill(Infinity);
+        const heap=new MinHeap();
+        for(const seed of seedsByGroup[group]){
+          const tri=records[seed.triangle];
+          const dx=tri.center[0]-seed.world[0],dy=tri.center[1]-seed.world[1],dz=tri.center[2]-seed.world[2];
+          const initial=Math.sqrt(dx*dx+dy*dy+dz*dz);
+          if(initial<dist[tri.id]){dist[tri.id]=initial;heap.push({id:tri.id,d:initial});}
+        }
+        while(heap.length){
+          const cur=heap.pop();
+          if(cur.d!==dist[cur.id])continue;
+          const tri=records[cur.id];
+          for(const nextId of tri.adjacent){
+            const next=records[nextId];
+            const dx=tri.center[0]-next.center[0],dy=tri.center[1]-next.center[1],dz=tri.center[2]-next.center[2];
+            const nd=cur.d+Math.sqrt(dx*dx+dy*dy+dz*dz);
+            if(nd<dist[nextId]){dist[nextId]=nd;heap.push({id:nextId,d:nd});}
+          }
+        }
+        distanceByGroup[group]=dist;
+      }
+
+      const ctx=state.three.topologyGeodesicCanvas.getContext('2d');
+      ctx.clearRect(0,0,TEX_SIZE,TEX_SIZE);
+      const colorCache={};
+      for(const tri of records){
+        const distances={};
+        let nearestGroup=null,nearest=Infinity;
+        for(const group of groups){
+          const d=distanceByGroup[group][tri.id];
+          distances[group]=Number.isFinite(d)?Number(d.toFixed(6)):null;
+          if(d<nearest){nearest=d;nearestGroup=group;}
+        }
+        tri.geodesic=distances;
+        tri.nearestSeedGroup=nearestGroup;
+        if(nearestGroup){
+          ctx.beginPath();
+          ctx.moveTo(tri.uv[0][0]*TEX_SIZE,(1-tri.uv[0][1])*TEX_SIZE);
+          ctx.lineTo(tri.uv[1][0]*TEX_SIZE,(1-tri.uv[1][1])*TEX_SIZE);
+          ctx.lineTo(tri.uv[2][0]*TEX_SIZE,(1-tri.uv[2][1])*TEX_SIZE);
+          ctx.closePath();ctx.fillStyle=colors[nearestGroup];ctx.fill();
+        }
+      }
+      const seedSummary=mappedSeeds.map(seed=>({
+        id:seed.id,label:seed.label,group:seed.group,uv:seed.uv,
+        triangle:seed.triangle,barycentric:seed.barycentric,
+        world:seed.world,uvDistance:seed.uvDistance
+      }));
+      return {
+        method:'multi-source Dijkstra over 3D triangle-centroid adjacency; edge costs are centroid-to-centroid Euclidean distances',
+        distanceUnit:'same world-space unit as the loaded model after viewer normalization',
+        groups,
+        colors,
+        seedCount:mappedSeeds.length,
+        unmappedControlPoints:CONTROL_POINTS_SPEC.filter(p=>!mappedSeeds.some(s=>s.id===p.id)).map(p=>p.id),
+        seeds:seedSummary,
+        note:'nearestSeedGroup is a geodesic Voronoi hint, not a verified anatomical segmentation. Distances are continuous surface-distance estimates.'
+      };
     }
 
     function downloadJsonFile(data,name) {
@@ -3229,13 +3348,14 @@
         if (state.three.topologyManifest && state.three.topologyManifest.triangles.length) {
           setTimeout(() => downloadCanvas(state.three.topologyRegionCanvas, '07_head_uv_topology_regions_1024.png'), 900);
           setTimeout(() => downloadJsonFile(state.three.topologyManifest, '08_head_uv_topology_triangles.json'), 1080);
+          setTimeout(() => downloadCanvas(state.three.topologyGeodesicCanvas, '09_head_geodesic_landmark_regions_1024.png'), 1260);
         }
         const prompt = [
           'SL Skin Studio — constrained UV texture repaint',
           'Canvas: 1024x1024 PNG. Keep the exact existing SL head UV layout.',
           'Use 01_sl_uv_base as immutable base; 02_mapped_face shows mapped face pixels; 03_current_final is the current composite.',
           '04_editable_face_mask alpha defines the only permitted repaint area. 05_feature_anchor_protection_guide white circles mark landmark neighborhoods that must remain unchanged.',
-          'If 07_head_uv_topology_regions and 08_head_uv_topology_triangles are supplied, use them only as approximate mesh-surface region guidance; do not assume the labels are perfect semantic segmentation. The JSON includes 3D edge adjacency welded across UV seams; adjacency is surface connectivity, not a semantic face label.',
+          'If 07_head_uv_topology_regions and 08_head_uv_topology_triangles are supplied, use them only as approximate mesh-surface region guidance; do not assume the labels are perfect semantic segmentation. The JSON includes 3D edge adjacency welded across UV seams and per-feature-group geodesic distances. The geodesic PNG visualizes nearest landmark-group regions; it is a surface-distance guide, not verified anatomical segmentation.',
           'Improve ONLY skin surface appearance: pores, fine lines, subtle freckles, local skin tone continuity and soft transitions.',
           'Do NOT move, resize, redraw or reinterpret eyes, eyebrows, nose, lips/mouth, jaw contour or any facial landmark.',
           'Do NOT change UV island placement, scale, orientation, seams, alpha layout or canvas dimensions.',
@@ -3265,6 +3385,11 @@
         a.href=state.three.topologyRegionCanvas.toDataURL('image/png');
         a.download='07_head_uv_topology_regions_1024.png'; a.click();
         setTimeout(()=>downloadJsonFile(manifest,'08_head_uv_topology_triangles.json'),180);
+        setTimeout(()=>{
+          const g=document.createElement('a');
+          g.href=state.three.topologyGeodesicCanvas.toDataURL('image/png');
+          g.download='09_head_geodesic_landmark_regions_1024.png';g.click();
+        },360);
         const aInfo=manifest.adjacency||{};
         setStatus(`已导出拓扑：${aInfo.triangleCount||0} 面 / ${aInfo.adjacencyLinks||0} 条有向邻接 / ${aInfo.uvSeamEdgeCount||0} 条 UV 接缝边 / ${aInfo.connectedComponentCount||0} 个连通分量。语义分区仍需校验。`);
       });
