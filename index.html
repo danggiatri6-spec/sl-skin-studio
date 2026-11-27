@@ -992,6 +992,64 @@
     }
 
     // 将 MediaPipe 相对 Z 转为面部结构线索分数；仅比较同一张照片内的相对关系。
+    // 参数 ID 与取值范围取自 Second Life viewer 的 avatar_lad.xml。
+    const SL_SHAPE_PARAM_META = {
+      33:{name:'Height',min:-2.3,max:2,def:0},34:{name:'Thickness',min:-.7,max:1.5,def:0},
+      36:{name:'Shoulders',min:-1.8,max:1.4,def:-.5},37:{name:'Hip Width',min:-3.2,max:2.8,def:0},38:{name:'Torso Length',min:-1,max:1,def:0},
+      2:{name:'Nose_Big_Out',min:-.8,max:2.5,def:0},14:{name:'High_Cheek_Bones',min:-.5,max:1,def:0},17:{name:'Square_Jaw',min:-.5,max:1,def:0},
+      24:{name:'Wide_Eyes',min:-1.5,max:2,def:0},27:{name:'Wide_Nose_Bridge',min:-1.3,max:1.2,def:0},155:{name:'Lip Width',min:-.9,max:1.3,def:0},
+      157:{name:'Belly Size',min:0,max:1,def:0},185:{name:'Deep_Chin',min:-1,max:1,def:0},193:{name:'Head Shape',min:0,max:1,def:.5},
+      196:{name:'Eye Spacing',min:-2,max:1,def:0},517:{name:'Wide_Nose',min:-.5,max:1,def:0},637:{name:'Body Fat',min:0,max:1,def:0},
+      659:{name:'Mouth Corner',min:0,max:1,def:.5},676:{name:'Love_Handles',min:-1,max:2,def:0},682:{name:'Head Size',min:0,max:1,def:.5},
+      690:{name:'Eye Size',min:0,max:1,def:.5},692:{name:'Leg Length',min:-1,max:1,def:0},773:{name:'Head Length',min:0,max:1,def:.5},
+      760:{name:'Jaw_Angle',min:-1.2,max:2,def:0}
+    };
+
+    function shapeValue(id,n) { const p=SL_SHAPE_PARAM_META[id]; return clamp(p.min+clamp(n,0,1)*(p.max-p.min),p.min,p.max); }
+
+    function calculateGeneratedShape() {
+      const h=Number(document.getElementById('shapeHeightInput').value);
+      const w=Number(document.getElementById('shapeWeightInput').value);
+      const gender=document.getElementById('shapeGenderSelect').value;
+      if(!Number.isFinite(h)||!Number.isFinite(w)||h<120||h>230||w<30||w>250)return null;
+      const bmi=w/Math.pow(h/100,2),p={};
+      const put=(id,n)=>p[id]=shapeValue(id,n);
+      // BMI 仅形成保守的厚度先验，不等于体脂率测量。
+      put(33,(h-150)/55); put(34,.28+(bmi-21.5)*.025); put(637,.12+(bmi-18.5)*.035);
+      put(157,(bmi-23)*.045); put(676,.25+(bmi-23)*.035); put(36,.5); put(37,.5); put(38,.5); put(692,(h-165)/45+.5);
+      put(193,.5);put(773,.5);put(682,.5);put(2,.5);put(14,.5);put(17,.5);put(24,.5);put(27,.5);
+      put(155,.5);put(185,.5);put(196,.5);put(517,.5);put(659,.5);put(690,.5);put(760,.5);
+      const m=calculateFaceGeometryMetrics();
+      if(m){
+        // 以脸高归一化的二维比例，作为 SL morph 的初始估值；不是骨骼测量。
+        put(193,.5+(m.cheek/100-.76)*1.5); put(773,.5+(100/Math.max(1,m.cheek)-1.28)*1.8);
+        put(517,.5+(m.nose/100-.22)*2.2); put(27,.5+(m.nose/100-.22)*1.4);
+        put(196,.5+(m.eye/100-.42)*2); put(155,.5+(m.mouth/100-.34)*2);
+        put(17,.5+(m.jawToCheek/100-.82)*1.4); put(14,.5+(m.chinWidth/100-.34)*1.5);
+      }
+      return {heightCm:h,weightKg:w,bmi:Number(bmi.toFixed(1)),gender,params:p,faceMetrics:m};
+    }
+
+    function renderGeneratedShapeSummary(profile) {
+      const el=document.getElementById('shapeEstimateSummary'); if(!el)return;
+      if(!profile){el.textContent='请输入有效身高（120–230 cm）和体重（30–250 kg）';return;}
+      const face=profile.faceMetrics?'已读取照片面部比例':'尚无照片面部比例，使用中性面部默认值';
+      el.innerHTML='<div class="grid grid-cols-2 gap-1"><span>BMI</span><b class="text-emerald-300">'+profile.bmi+'</b><span>身高</span><b>'+profile.heightCm+' cm</b><span>体重</span><b>'+profile.weightKg+' kg</b><span>面部数据</span><b>'+face+'</b><span>Shape 参数</span><b>'+Object.keys(profile.params).length+' 项</b></div>';
+    }
+
+    function buildShapeArchetypeXml(profile) {
+      const rows=Object.entries(profile.params).sort((a,b)=>Number(a[0])-Number(b[0]));
+      if(profile.gender==='male')rows.push(['80',1]); if(profile.gender==='female')rows.push(['80',0]);
+      const params=rows.map(([id,v])=>'<param id="'+id+'" name="'+(SL_SHAPE_PARAM_META[id]?.name||'male')+'" value="'+Number(v).toFixed(4)+'"/>').join('\n  ');
+      return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<linden_genepool version="1.0">\n<archetype name="SL Skin Studio Generated Shape">\n  '+params+'\n</archetype>\n</linden_genepool>';
+    }
+
+    function downloadGeneratedShape() {
+      if(!state.generatedShapeParams)return;
+      const blob=new Blob([buildShapeArchetypeXml(state.generatedShapeParams)],{type:'application/xml;charset=utf-8'});
+      const url=URL.createObjectURL(blob),a=document.createElement('a'); a.href=url;a.download='sl-skin-studio-generated-shape.xml';a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }
     function calculateFacialDepthClues() {
       const lm=state.photoLandmarks;
       if(state.photoLandmarksSource!=='mediapipe'||!lm||!lm.some(p=>Number.isFinite(p.z)&&Math.abs(p.z)>1e-5))return null;
