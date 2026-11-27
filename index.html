@@ -961,9 +961,9 @@
       const top=p(10),chin=p(152),faceH=d(top,chin);
       if(faceH<1)return null;
       const width=(a,b)=>d(p(a),p(b))/faceH*100;
-      const mid=(a,b)=>({x:(p(a).x+p(b).x)/2,y:(p(a).y+p(b).y)/2});
-      const center=mid(234,454);
-      const asym=Math.abs((center.x-p(234).x)-(p(454).x-center.x))/faceH*100;
+      // 以鼻根点作为近似面部中线，比较左右颧点到中线的距离差。
+      const midline=p(168);
+      const asym=Math.abs((midline.x-p(234).x)-(p(454).x-midline.x))/faceH*100;
       return {
         faceHeight:faceH,
         forehead:width(103,332),
