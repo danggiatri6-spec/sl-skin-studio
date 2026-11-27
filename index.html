@@ -2718,8 +2718,18 @@
       const min = bounds.min;
       const safeY = Math.max(size.y, 1e-6);
       const safeX = Math.max(size.x, 1e-6);
+      const maxDim = Math.max(size.x, size.y, size.z, 1e-4);
+      // 用模型尺度定义焊接容差：UV 接缝两侧重复顶点在 3D 中应合并为同一位置。
+      const weldTolerance = maxDim * 1e-5;
+      const invTolerance = 1 / weldTolerance;
+      const vertexKey = p => [
+        Math.round(p.x * invTolerance),
+        Math.round(p.y * invTolerance),
+        Math.round(p.z * invTolerance)
+      ].join(',');
       const records = [];
       const counts = {};
+      const edgeFaces = new Map();
       const canvas = state.three.topologyRegionCanvas;
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0,0,TEX_SIZE,TEX_SIZE);
@@ -2732,6 +2742,7 @@
       const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3();
       const edge1 = new THREE.Vector3(), edge2 = new THREE.Vector3(), normal = new THREE.Vector3();
       const center = new THREE.Vector3();
+
       root.traverse(obj => {
         if (!obj.isMesh || !obj.geometry) return;
         const pos = obj.geometry.attributes.position;
@@ -2755,7 +2766,7 @@
           const nx=(center.x-(min.x+size.x/2))/safeX;
           const ny=(center.y-min.y)/safeY;
           let region='side_or_back';
-          // +Z 是模型自动校正后的正脸方向；背面/侧面单独标记。
+          // 这是用于预览的粗略区域提示，不作为可靠的人脸语义分割。
           if (normal.z>0.16) {
             if (ny>0.78) region='forehead';
             else if (ny>0.66) region='brow';
@@ -2764,33 +2775,110 @@
             else if (ny>0.20) region='chin';
             else region='jaw';
           }
-          counts[region]=(counts[region]||0)+1;
           const ua=[uv.getX(ia),uv.getX(ib),uv.getX(ic)];
           const va=[uv.getY(ia),uv.getY(ib),uv.getY(ic)];
-          if (ua.every(Number.isFinite)&&va.every(Number.isFinite)) {
-            ctx.beginPath();
-            ctx.moveTo(ua[0]*TEX_SIZE,(1-va[0])*TEX_SIZE);
-            ctx.lineTo(ua[1]*TEX_SIZE,(1-va[1])*TEX_SIZE);
-            ctx.lineTo(ua[2]*TEX_SIZE,(1-va[2])*TEX_SIZE);
-            ctx.closePath();
-            ctx.fillStyle=colors[region]||'#334155';
-            ctx.fill();
-            records.push({
-              mesh:obj.name||'mesh', triangle:t, region,
-              uv:[[ua[0],va[0]],[ua[1],va[1]],[ua[2],va[2]]],
-              center:[center.x,center.y,center.z],
-              normal:[normal.x,normal.y,normal.z]
+          if (!ua.every(Number.isFinite)||!va.every(Number.isFinite)) continue;
+
+          const id=records.length;
+          const keys=[vertexKey(vA),vertexKey(vB),vertexKey(vC)];
+          const points=[vA.clone(),vB.clone(),vC.clone()];
+          const uvPoints=[[ua[0],va[0]],[ua[1],va[1]],[ua[2],va[2]]];
+          records.push({
+            id, mesh:obj.name||'mesh', triangle:t, region,
+            uv:uvPoints,
+            center:[center.x,center.y,center.z],
+            normal:[normal.x,normal.y,normal.z],
+            adjacent:[],
+            component:-1
+          });
+          counts[region]=(counts[region]||0)+1;
+
+          // UV 光缝两侧可能是不同顶点索引；以 3D 位置组成无向边键进行焊接。
+          for (let e=0;e<3;e++) {
+            const n=(e+1)%3;
+            const ka=keys[e], kb=keys[n];
+            const edgeKey=ka<kb?ka+'|'+kb:kb+'|'+ka;
+            let list=edgeFaces.get(edgeKey);
+            if (!list) { list=[]; edgeFaces.set(edgeKey,list); }
+            list.push({
+              triangle:id,
+              aKey:ka, bKey:kb,
+              aUv:uvPoints[e], bUv:uvPoints[n]
             });
           }
+
+          ctx.beginPath();
+          ctx.moveTo(ua[0]*TEX_SIZE,(1-va[0])*TEX_SIZE);
+          ctx.lineTo(ua[1]*TEX_SIZE,(1-va[1])*TEX_SIZE);
+          ctx.lineTo(ua[2]*TEX_SIZE,(1-va[2])*TEX_SIZE);
+          ctx.closePath();
+          ctx.fillStyle=colors[region]||'#334155';
+          ctx.fill();
         }
       });
+
+      let boundaryEdgeCount=0, nonManifoldEdgeCount=0, seamEdgeCount=0, stitchedEdgeCount=0;
+      const uvNear=(a,b)=>Math.abs(a[0]-b[0])<1e-5&&Math.abs(a[1]-b[1])<1e-5;
+      for (const faces of edgeFaces.values()) {
+        if (faces.length===1) { boundaryEdgeCount++; continue; }
+        if (faces.length>2) nonManifoldEdgeCount++;
+        // 正常流形边通常有两个三角面；非流形边也建立两两邻接，便于诊断。
+        for (let i=0;i<faces.length;i++) {
+          for (let j=i+1;j<faces.length;j++) {
+            const a=faces[i], b=faces[j];
+            const ta=records[a.triangle], tb=records[b.triangle];
+            if (!ta.adjacent.includes(tb.id)) ta.adjacent.push(tb.id);
+            if (!tb.adjacent.includes(ta.id)) tb.adjacent.push(ta.id);
+            stitchedEdgeCount++;
+            const bUvForA0=a.aKey===b.aKey?b.aUv:b.bUv;
+            const bUvForA1=a.bKey===b.aKey?b.aUv:b.bUv;
+            if (!uvNear(a.aUv,bUvForA0)||!uvNear(a.bUv,bUvForA1)) seamEdgeCount++;
+          }
+        }
+      }
+
+      // 通过邻接图计算连通分量。一个完整头壳通常是一个大分量；分量数不等于脸部语义区数。
+      let componentCount=0;
+      const queue=[];
+      for (const tri of records) {
+        if (tri.component!==-1) continue;
+        tri.component=componentCount;
+        queue.length=0; queue.push(tri.id);
+        for (let q=0;q<queue.length;q++) {
+          const current=records[queue[q]];
+          for (const nextId of current.adjacent) {
+            const next=records[nextId];
+            if (next.component===-1) {
+              next.component=componentCount;
+              queue.push(nextId);
+            }
+          }
+        }
+        componentCount++;
+      }
+
+      const adjacencyCount=records.reduce((sum,tri)=>sum+tri.adjacent.length,0);
       state.three.topologyManifest={
-        schema:'sl-skin-studio-uv-topology-v1',
+        schema:'sl-skin-studio-uv-topology-v2',
         canvas:{width:TEX_SIZE,height:TEX_SIZE},
-        uvRasterConvention:'x=u*width; y=(1-v)*height; verify against the selected SL template before using for automated compositing',
+        uvRasterConvention:'x=u*width; y=(1-v)*height; verify against the selected SL template before automated compositing',
         frontDirection:'+Z after automatic yaw alignment',
-        segmentation:'Heuristic world-space bands and front-facing triangle normals; labels are guides, not verified semantic face segmentation',
-        counts, triangles:records
+        segmentation:'Region labels remain heuristic preview hints. component is a 3D edge-connected component, not a semantic face region.',
+        adjacency:{
+          method:'world-space quantized 3D shared-edge welding; UV coordinates are deliberately ignored for connectivity',
+          weldTolerance,
+          vertexPositionKey:'round(worldPosition / weldTolerance)',
+          triangleCount:records.length,
+          undirectedEdgeCount:edgeFaces.size,
+          adjacencyLinks:adjacencyCount,
+          connectedComponentCount:componentCount,
+          boundaryEdgeCount,
+          nonManifoldEdgeCount,
+          uvSeamEdgeCount:seamEdgeCount,
+          stitchedSharedEdgeCount:stitchedEdgeCount
+        },
+        counts,
+        triangles:records
       };
       return state.three.topologyManifest;
     }
