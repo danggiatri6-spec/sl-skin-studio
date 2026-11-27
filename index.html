@@ -148,6 +148,7 @@
             <option value="photo">原照</option>
             <option value="gray">灰度结构</option>
             <option value="light">光影分布</option>
+            <option value="depth">相对深度（估计）</option>
             <option value="edges">轮廓/边缘</option>
           </select>
           <button id="reSolveBtn" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 cursor-pointer">
@@ -574,6 +575,7 @@
       photoCanvas: null,
       photoAnalysisCanvases: {},
       photoAnalysisMode: 'photo',
+      photoLandmarksSource: 'none',
       photoPixels: null,
       photoW: 0,
       photoH: 0,
@@ -1094,6 +1096,8 @@
         badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700/70';
       }
       state.photoLandmarks = lms;
+      state.photoLandmarksSource = (badge.textContent.includes('MediaPipe')) ? 'mediapipe' : 'fallback';
+      state.photoAnalysisCanvases = {};
       state.photoControlPts = extractPhotoControlPoints(lms, state.photoW, state.photoH);
       renderFaceGeometryMetrics();
       buildPhotoFaceOvalMask();
@@ -2311,6 +2315,31 @@
           else {const q=(t-0.72)/0.28;r=194+61*q;g=195+60*q;b=75+165*q;}
           src[i]=r;src[i+1]=g;src[i+2]=b;
         }
+      } else if(mode==='depth'){
+        const lm=state.photoLandmarks;
+        const valid=lm&&lm.some(q=>Number.isFinite(q.z)&&Math.abs(q.z)>1e-5);
+        if(!valid){state.photoAnalysisCanvases[mode]=out;return out;}
+        const face=FACE_OVAL_INDICES.map(i=>lm[i]).filter(Boolean);
+        const xs=face.map(q=>q.x*w),ys=face.map(q=>q.y*h);
+        const fw=Math.max(1,Math.max(...xs)-Math.min(...xs));
+        const points=lm.map((q,i)=>({x:q.x*w,y:q.y*h,z:-q.z, i})).filter(q=>Number.isFinite(q.z));
+        const zs=points.map(q=>q.z).sort((a,b)=>a-b);
+        const lo=zs[Math.floor(zs.length*.05)],hi=zs[Math.floor(zs.length*.95)],range=Math.max(1e-5,hi-lo);
+        // 稀疏关键点的高斯加权插值，只显示相对深度趋势，不外推真实毫米值。
+        const sw=192,sh=Math.max(1,Math.round(sw*h/w)),buf=new Uint8ClampedArray(sw*sh*4);
+        const radius=Math.max(5,fw*.075),r2=radius*radius;
+        for(let yy=0;yy<sh;yy++)for(let xx=0;xx<sw;xx++){
+          const px=(xx+.5)*w/sw,py=(yy+.5)*h/sh;let sum=0,weight=0;
+          for(const q of points){const dx=px-q.x,dy=py-q.y,dd=dx*dx+dy*dy;if(dd>r2*9)continue;const wt=Math.exp(-dd/(2*r2));sum+=q.z*wt;weight+=wt;}
+          if(weight<.025)continue;
+          const t=clamp((sum/weight-lo)/range,0,1),i=(yy*sw+xx)*4;
+          // 近处偏暖、远处偏蓝；色彩仅表示模型估计的相对深度。
+          const stops=[[25,45,110],[25,150,190],[70,190,125],[245,205,65],[220,75,55]];
+          const k=t*(stops.length-1),a=Math.floor(k),f=k-a,c1=stops[a],c2=stops[Math.min(stops.length-1,a+1)];
+          buf[i]=c1[0]*(1-f)+c2[0]*f;buf[i+1]=c1[1]*(1-f)+c2[1]*f;buf[i+2]=c1[2]*(1-f)+c2[2]*f;buf[i+3]=Math.round(210*Math.min(1,weight));
+        }
+        const small=makeCanvas(sw,sh);small.getContext('2d').putImageData(new ImageData(buf,sw,sh),0,0);
+        octx.clearRect(0,0,w,h);octx.drawImage(small,0,0,w,h);
       } else if(mode==='edges'){
         const at=(x,y)=>lum[Math.max(0,Math.min(h-1,y))*w+Math.max(0,Math.min(w-1,x))];
         for(let y=0;y<h;y++)for(let x=0;x<w;x++){const gx=-at(x-1,y-1)+at(x+1,y-1)-2*at(x-1,y)+2*at(x+1,y)-at(x-1,y+1)+at(x+1,y+1);const gy=-at(x-1,y-1)-2*at(x,y-1)-at(x+1,y-1)+at(x-1,y+1)+2*at(x,y+1)+at(x+1,y+1);const v=Math.min(255,Math.hypot(gx,gy)*0.65);const i=(y*w+x)*4;src[i]=v;src[i+1]=Math.min(255,v*1.05);src[i+2]=Math.min(255,v*1.18);}
@@ -2345,6 +2374,10 @@
       const { scale, ox, oy } = getPhotoCanvasTransform();
       const analysisCanvas = getPhotoAnalysisCanvas(state.photoAnalysisMode);
       ctx.drawImage(analysisCanvas || state.photoCanvas, ox, oy, state.photoW * scale, state.photoH * scale);
+      if(state.photoAnalysisMode==='depth' && state.photoLandmarksSource!=='mediapipe'){
+        ctx.save();ctx.fillStyle='rgba(2,6,23,.82)';ctx.fillRect(ox+8,oy+8,Math.min(300,state.photoW*scale-16),34);
+        ctx.fillStyle='#fbbf24';ctx.font='11px sans-serif';ctx.fillText('当前为备用关键点：没有可靠深度数据',ox+16,oy+29);ctx.restore();
+      }
 
       const toC = (x, y) => [ox + x * scale, oy + y * scale];
 
