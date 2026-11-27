@@ -3001,25 +3001,45 @@
         setTimeout(() => downloadCanvas(state.mappedFaceTexture, '02_mapped_face_1024.png'), 180);
         setTimeout(() => downloadCanvas(state.finalTextures.head, '03_current_final_1024.png'), 360);
         const points = getEffectiveUvPts();
+        const editableMask = makeCanvas(TEX_SIZE, TEX_SIZE);
+        const emCtx = editableMask.getContext('2d');
+        const emImg = emCtx.createImageData(TEX_SIZE, TEX_SIZE);
+        for (let i=0;i<state.independentUvMaskData.length;i++) {
+          const alpha=Math.round(clamp(state.independentUvMaskData[i],0,1)*255), o=i*4;
+          emImg.data[o]=255; emImg.data[o+1]=255; emImg.data[o+2]=255; emImg.data[o+3]=alpha;
+        }
+        emCtx.putImageData(emImg,0,0);
+        setTimeout(() => downloadCanvas(editableMask, '04_editable_face_mask_1024.png'), 540);
+        const guard = makeCanvas(TEX_SIZE, TEX_SIZE);
+        const gd = guard.getContext('2d');
+        gd.fillStyle='#000'; gd.fillRect(0,0,TEX_SIZE,TEX_SIZE);
+        gd.fillStyle='#fff';
+        for (const spec of CONTROL_POINTS_SPEC) {
+          const pt=points[spec.id];
+          const radius=spec.group==='eye'?25:spec.group==='nose'?27:spec.group==='mouth'?25:spec.group==='brow'?19:22;
+          gd.beginPath(); gd.arc(pt.u*TEX_SIZE,pt.v*TEX_SIZE,radius,0,Math.PI*2); gd.fill();
+        }
+        setTimeout(() => downloadCanvas(guard, '05_feature_anchor_protection_guide_1024.png'), 720);
         const prompt = [
           'SL Skin Studio — constrained UV texture repaint',
           'Canvas: 1024x1024 PNG. Keep the exact existing SL head UV layout.',
-          'Use 01_sl_uv_base as immutable base; 02_mapped_face shows the mapped real-face region; 03_current_final is the current composite.',
+          'Use 01_sl_uv_base as immutable base; 02_mapped_face shows mapped face pixels; 03_current_final is the current composite.',
+          '04_editable_face_mask alpha defines the only permitted repaint area. 05_feature_anchor_protection_guide white circles mark landmark neighborhoods that must remain unchanged.',
           'Improve ONLY skin surface appearance: pores, fine lines, subtle freckles, local skin tone continuity and soft transitions.',
-          'Do NOT move, resize, redraw or reinterpret eye corners/lids, eyebrows, nose outline/nostrils, lips/mouth, jaw contour or any facial landmark.',
+          'Do NOT move, resize, redraw or reinterpret eyes, eyebrows, nose, lips/mouth, jaw contour or any facial landmark.',
           'Do NOT change UV island placement, scale, orientation, seams, alpha layout or canvas dimensions.',
-          'Return one full 1024x1024 PNG in the same UV coordinates. Preserve areas outside the face/skin region exactly.',
-          'The imported result will be constrained by the application; do not change geometry.',
+          'Return one full 1024x1024 PNG in the same UV coordinates. Preserve all pixels outside the editable mask exactly and preserve all white protection-guide regions exactly.',
+          'The application will apply the result only inside its own face mask, preserve alpha, clamp per-channel changes and restore feature-anchor neighborhoods. This reduces risk but is not a substitute for visual inspection.',
           '',
           'UV landmark coordinates (normalized 0..1):',
           JSON.stringify(points, null, 2)
-        ].join('\n');
+        ].join('\\n');
         const blob = new Blob([prompt], {type:'text/plain;charset=utf-8'});
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        a.href = url; a.download = '04_AI_repaint_instructions.txt'; a.click();
+        a.href = url; a.download = '06_AI_repaint_instructions.txt'; a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1500);
-        setStatus('已导出 3 张 UV 参考图和 AI 约束说明；请让 AI 返回同坐标 1024×1024 PNG');
+        setStatus('已导出 5 张 UV 参考/保护图和 AI 约束说明；请让 AI 返回同坐标 1024×1024 PNG');
       });
 
       const aiInput = document.getElementById('aiTextureInput');
