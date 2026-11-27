@@ -1909,10 +1909,19 @@
           const aHigh = uvMask[p];
           const aLow = (lowMaskD[o4 + 3] / 255) * strength + aHigh * (1 - strength);
 
-          // 低频平滑混合
-          const lr = lowBaseD[o4]     * (1 - aLow) + lowFaceD[o4]     * aLow;
-          const lg = lowBaseD[o4 + 1] * (1 - aLow) + lowFaceD[o4 + 1] * aLow;
-          const lb = lowBaseD[o4 + 2] * (1 - aLow) + lowFaceD[o4 + 2] * aLow;
+          // 低频光照补偿：只轻微校正照片的大范围亮度偏差，不改色度与高频五官细节。
+          // 目标是降低拍照环境造成的左右脸/额头亮度断层，而不是抹除鼻梁、眼窝等真实结构。
+          const baseLuma = 0.2126 * lowBaseD[o4] + 0.7152 * lowBaseD[o4 + 1] + 0.0722 * lowBaseD[o4 + 2];
+          const faceLuma = 0.2126 * lowFaceD[o4] + 0.7152 * lowFaceD[o4 + 1] + 0.0722 * lowFaceD[o4 + 2];
+          const lightCorrection = clamp((baseLuma - faceLuma) * 0.18 * strength, -8, 8);
+          const faceLowR = clamp(lowFaceD[o4] + lightCorrection, 0, 255);
+          const faceLowG = clamp(lowFaceD[o4 + 1] + lightCorrection, 0, 255);
+          const faceLowB = clamp(lowFaceD[o4 + 2] + lightCorrection, 0, 255);
+
+          // 低频平滑混合：校正仅作用于低频漫反射亮度，高频纹理仍取原始 faceComp。
+          const lr = lowBaseD[o4]     * (1 - aLow) + faceLowR * aLow;
+          const lg = lowBaseD[o4 + 1] * (1 - aLow) + faceLowG * aLow;
+          const lb = lowBaseD[o4 + 2] * (1 - aLow) + faceLowB * aLow;
 
           // 高频细节提取与混合（保持五官与毛孔 100% 锐利，过渡带无双影）
           const hrBase = hbD[o4]     - lowBaseD[o4];
