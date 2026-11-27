@@ -2705,6 +2705,8 @@
 
     function updateThreeHeadTexture() {
       if (state.three.headTexture) {
+        // 采用受限 AI 结果后，3D 预览与 PNG 导出使用同一张纹理。
+        state.three.headTexture.image = state.hasAiFinal ? state.aiFinalTexture : state.finalTextures.head;
         state.three.headTexture.flipY = !state.three.flipUvY;
         state.three.headTexture.needsUpdate = true;
       }
@@ -3107,6 +3109,7 @@
         }
         state.aiFinalTexture.getContext('2d').putImageData(out,0,0);
         state.hasAiFinal = true;
+        updateThreeHeadTexture();
         state.activeTextureView = 'ai';
         document.getElementById('textureViewSelect').value = 'ai';
         renderMiddleUvPanel();
