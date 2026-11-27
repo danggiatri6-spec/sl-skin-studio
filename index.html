@@ -1014,18 +1014,19 @@
       if(!Number.isFinite(h)||!Number.isFinite(w)||h<120||h>230||w<30||w>250)return null;
       const bmi=w/Math.pow(h/100,2),p={};
       const put=(id,n)=>p[id]=shapeValue(id,n);
-      // BMI 仅形成保守的厚度先验，不等于体脂率测量。
-      put(33,(h-150)/55); put(34,.28+(bmi-21.5)*.025); put(637,.12+(bmi-18.5)*.035);
-      put(157,(bmi-23)*.045); put(676,.25+(bmi-23)*.035); put(36,.5); put(37,.5); put(38,.5); put(692,(h-165)/45+.5);
-      put(193,.5);put(773,.5);put(682,.5);put(2,.5);put(14,.5);put(17,.5);put(24,.5);put(27,.5);
-      put(155,.5);put(185,.5);put(196,.5);put(517,.5);put(659,.5);put(690,.5);put(760,.5);
+      // 先从 avatar_lad 元数据的真实 neutral default 初始化，避免把 0.5 误当成所有参数的中性值。
+      for(const [id,meta] of Object.entries(SL_SHAPE_PARAM_META)) p[id]=meta.def;
+      // 身高与 BMI 只给出极保守的初始先验；BMI 不推断体脂率或脂肪分布。
+      put(33,(h-150)/55); put(34,.5+(bmi-21.5)*.025);
+      // 其他体型参数保持官方 neutral default，交给用户按真实体态手动校正。
       const m=calculateFaceGeometryMetrics();
       if(m){
-        // 以脸高归一化的二维比例，作为 SL morph 的初始估值；不是骨骼测量。
+        // 正面二维比例仅生成可人工修正的初值，不代表骨骼深度或毫米尺寸。
         put(193,.5+(m.cheek/100-.76)*1.5); put(773,.5+(100/Math.max(1,m.cheek)-1.28)*1.8);
         put(517,.5+(m.nose/100-.22)*2.2); put(27,.5+(m.nose/100-.22)*1.4);
         put(196,.5+(m.eye/100-.42)*2); put(155,.5+(m.mouth/100-.34)*2);
-        put(17,.5+(m.jawToCheek/100-.82)*1.4); put(14,.5+(m.chinWidth/100-.34)*1.5);
+        put(17,.5+(m.jawToCheek/100-.82)*1.4);
+        // 不再用下巴宽度冒充颧骨突出度；High Cheek Bones 保持 neutral。
       }
       return {heightCm:h,weightKg:w,bmi:Number(bmi.toFixed(1)),gender,params:p,faceMetrics:m};
     }
@@ -1033,8 +1034,17 @@
     function renderGeneratedShapeSummary(profile) {
       const el=document.getElementById('shapeEstimateSummary'); if(!el)return;
       if(!profile){el.textContent='请输入有效身高（120–230 cm）和体重（30–250 kg）';return;}
-      const face=profile.faceMetrics?'已读取照片面部比例':'尚无照片面部比例，使用中性面部默认值';
-      el.innerHTML='<div class="grid grid-cols-2 gap-1"><span>BMI</span><b class="text-emerald-300">'+profile.bmi+'</b><span>身高</span><b>'+profile.heightCm+' cm</b><span>体重</span><b>'+profile.weightKg+' kg</b><span>面部数据</span><b>'+face+'</b><span>Shape 参数</span><b>'+Object.keys(profile.params).length+' 项</b></div>';
+      const face=profile.faceMetrics?'已读取照片面部二维比例（需人工校准）':'尚无照片面部比例，使用官方中性默认值';
+      const groups=[
+        ['身体',[[33,'身高'],[34,'身体厚度'],[36,'肩宽'],[37,'臀宽'],[38,'躯干长度'],[692,'腿长']]],
+        ['头部与下颌',[[193,'头型'],[773,'头部长度'],[682,'头部大小'],[17,'方下颌'],[760,'下颌角'],[14,'高颧骨'],[185,'下巴深度']]],
+        ['眼鼻口',[[24,'眼宽'],[196,'眼间距'],[690,'眼睛大小'],[2,'鼻部突出'],[27,'鼻梁宽度'],[517,'鼻翼宽度'],[155,'嘴宽'],[659,'嘴角']]]
+      ];
+      const controls=groups.map(([group,items])=>'<div class="mt-2"><div class="text-[10px] font-semibold text-cyan-300 mb-1">'+group+'</div>'+items.map(([id,label])=>{
+        const meta=SL_SHAPE_PARAM_META[id],v=Number(profile.params[id]??meta.def),pct=Math.round((v-meta.min)/(meta.max-meta.min)*100);
+        return '<label class="block py-1 border-b border-slate-800/70"><span class="flex justify-between text-[9px] text-slate-300"><span>'+label+'</span><span id="shapeValueLabel'+id+'" class="font-mono">'+v.toFixed(3)+'</span></span><input data-shape-param="'+id+'" type="range" min="0" max="100" step="1" value="'+clamp(pct,0,100)+'" class="w-full h-1.5 accent-cyan-400"/></label>';
+      }).join('')+'</div>').join('');
+      el.innerHTML='<div class="grid grid-cols-2 gap-1"><span>BMI（参考）</span><b class="text-emerald-300">'+profile.bmi+'</b><span>身高</span><b>'+profile.heightCm+' cm</b><span>体重</span><b>'+profile.weightKg+' kg</b><span>面部数据</span><b>'+face+'</b><span>参数</span><b>'+Object.keys(profile.params).length+' 项</b></div><div class="mt-2 text-[9px] text-amber-300">以下滑块可逐项修正，导出将采用修正值。滑块是 SL 内部 morph 值映射，不是厘米或百分比。</div>'+controls;
     }
 
     function buildShapeArchetypeXml(profile) {
@@ -3456,6 +3466,16 @@
         document.getElementById('downloadShapeBtn').disabled=false;
       });
       document.getElementById('downloadShapeBtn').addEventListener('click',downloadGeneratedShape);
+      document.getElementById('shapeEstimateSummary').addEventListener('input',e=>{
+        const input=e.target.closest('[data-shape-param]');
+        if(!input||!state.generatedShapeParams)return;
+        const id=Number(input.dataset.shapeParam),meta=SL_SHAPE_PARAM_META[id];
+        if(!meta)return;
+        const value=meta.min+(Number(input.value)/100)*(meta.max-meta.min);
+        state.generatedShapeParams.params[id]=value;
+        const label=document.getElementById('shapeValueLabel'+id);
+        if(label)label.textContent=value.toFixed(3);
+      });
       ['shapeHeightInput','shapeWeightInput','shapeGenderSelect'].forEach(id=>{
         document.getElementById(id).addEventListener('input',()=>{
           state.generatedShapeParams=null;document.getElementById('downloadShapeBtn').disabled=true;
