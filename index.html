@@ -163,6 +163,14 @@
           </div>
           <div id="faceGeometryMetrics" class="grid grid-cols-2 gap-x-3 text-[10px]">上传正面照片后自动测量</div>
         </div>
+        <div class="rounded-lg bg-slate-900/80 border border-violet-500/25 p-2 space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-semibold text-violet-300">面部三维结构线索</span>
+            <span class="text-[9px] text-slate-500">相对 Z · 非毫米</span>
+          </div>
+          <div id="facialDepthClues" class="text-[10px]">等待 MediaPipe 深度数据</div>
+          <p class="text-[9px] leading-relaxed text-slate-500">数值仅表示同一张照片中模型估计的相对前后关系，受头部姿态和模型误差影响；不等于骨骼突出程度，不会修改 UV 或网格。真实网格形态控制需先确认加载模型包含可用 morph targets / blend shapes。</p>
+        </div>
 
         <!-- 鼻翼宽度精确控制面板 -->
         <div class="rounded-lg bg-slate-900/90 border border-cyan-500/30 p-2 space-y-1.5">
@@ -980,6 +988,40 @@
       };
     }
 
+    // 将 MediaPipe 相对 Z 转为面部结构线索分数；仅比较同一张照片内的相对关系。
+    function calculateFacialDepthClues() {
+      const lm=state.photoLandmarks;
+      if(state.photoLandmarksSource!=='mediapipe'||!lm||!lm.some(p=>Number.isFinite(p.z)&&Math.abs(p.z)>1e-5))return null;
+      const groups=[
+        ['额头/眉弓',[10,9,107,336]],['鼻梁',[6,197,5]],['鼻尖',[1,2]],
+        ['左颧区',[234,123]],['右颧区',[454,352]],['左眼周',[33,133,159]],
+        ['右眼周',[362,263,386]],['口周',[61,291,13,14]],['下巴',[152,175]]
+      ];
+      const all=groups.flatMap(g=>g[1].map(i=>lm[i]).filter(p=>p&&Number.isFinite(p.z)));
+      if(all.length<8)return null;
+      const vals=all.map(p=>-p.z).sort((a,b)=>a-b);
+      const lo=vals[Math.floor(vals.length*.05)],hi=vals[Math.floor(vals.length*.95)];
+      if(!Number.isFinite(lo)||!Number.isFinite(hi)||hi-lo<1e-6)return null;
+      return groups.map(([name,ids])=>{
+        const v=ids.map(i=>lm[i]).filter(p=>p&&Number.isFinite(p.z)).map(p=>-p.z);
+        if(!v.length)return {name,value:null};
+        const avg=v.reduce((a,b)=>a+b,0)/v.length;
+        return {name,value:clamp((avg-lo)/(hi-lo),0,1)};
+      });
+    }
+
+    function renderFacialDepthClues() {
+      const el=document.getElementById('facialDepthClues');
+      if(!el)return;
+      const data=calculateFacialDepthClues();
+      if(!data){el.innerHTML='<span class="text-amber-300">需要 MediaPipe 有效 Z 数据；备用关键点不提供三维深度。</span>';return;}
+      el.innerHTML=data.map(d=>{
+        if(d.value===null)return '';
+        const pct=Math.round(d.value*100);
+        return '<div class="flex items-center gap-2 py-0.5"><span class="w-16 shrink-0 text-slate-400">'+d.name+'</span><div class="h-1.5 flex-1 rounded bg-slate-800 overflow-hidden"><div class="h-full bg-cyan-400" style="width:'+pct+'%"></div></div><span class="w-8 text-right font-mono text-slate-300">'+pct+'</span></div>';
+      }).join('');
+    }
+
     function renderFaceGeometryMetrics() {
       const el=document.getElementById('faceGeometryMetrics');
       if(!el)return;
@@ -1100,6 +1142,7 @@
       state.photoAnalysisCanvases = {};
       state.photoControlPts = extractPhotoControlPoints(lms, state.photoW, state.photoH);
       renderFaceGeometryMetrics();
+      renderFacialDepthClues();
       buildPhotoFaceOvalMask();
     }
 
