@@ -3035,7 +3035,7 @@
           '',
           'UV landmark coordinates (normalized 0..1):',
           JSON.stringify(points, null, 2)
-        ].join('\\n');
+        ].join('\n');
         const blob = new Blob([prompt], {type:'text/plain;charset=utf-8'});
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
