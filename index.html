@@ -2722,11 +2722,27 @@
       // 用模型尺度定义焊接容差：UV 接缝两侧重复顶点在 3D 中应合并为同一位置。
       const weldTolerance = maxDim * 1e-5;
       const invTolerance = 1 / weldTolerance;
-      const vertexKey = p => [
-        Math.round(p.x * invTolerance),
-        Math.round(p.y * invTolerance),
-        Math.round(p.z * invTolerance)
-      ].join(',');
+      const weldToleranceSq = weldTolerance * weldTolerance;
+      const weldBuckets = new Map();
+      let weldedVertexCount = 0;
+      // 27 邻域空间哈希，避免简单 round() 在量化格边界处漏焊接。
+      const vertexKey = p => {
+        const qx=Math.floor(p.x*invTolerance), qy=Math.floor(p.y*invTolerance), qz=Math.floor(p.z*invTolerance);
+        for (let dx=-1;dx<=1;dx++) for (let dy=-1;dy<=1;dy++) for (let dz=-1;dz<=1;dz++) {
+          const bucket=weldBuckets.get((qx+dx)+','+(qy+dy)+','+(qz+dz));
+          if (!bucket) continue;
+          for (const v of bucket) {
+            const ax=p.x-v.x, ay=p.y-v.y, az=p.z-v.z;
+            if (ax*ax+ay*ay+az*az<=weldToleranceSq) return v.key;
+          }
+        }
+        const bucketKey=qx+','+qy+','+qz;
+        let bucket=weldBuckets.get(bucketKey);
+        if (!bucket) { bucket=[]; weldBuckets.set(bucketKey,bucket); }
+        const key='v'+(weldedVertexCount++);
+        bucket.push({x:p.x,y:p.y,z:p.z,key});
+        return key;
+      };
       const records = [];
       const counts = {};
       const edgeFaces = new Map();
@@ -2865,9 +2881,10 @@
         frontDirection:'+Z after automatic yaw alignment',
         segmentation:'Region labels remain heuristic preview hints. component is a 3D edge-connected component, not a semantic face region.',
         adjacency:{
-          method:'world-space quantized 3D shared-edge welding; UV coordinates are deliberately ignored for connectivity',
+          method:'world-space 3D spatial-hash welding with 27-neighbour tolerance search; UV coordinates are deliberately ignored for connectivity',
           weldTolerance,
-          vertexPositionKey:'round(worldPosition / weldTolerance)',
+          weldedVertexCount,
+          vertexPositionKey:'spatial hash; vertices within weldTolerance share a canonical key',
           triangleCount:records.length,
           undirectedEdgeCount:edgeFaces.size,
           adjacencyLinks:adjacencyCount,
@@ -3218,7 +3235,7 @@
           'Canvas: 1024x1024 PNG. Keep the exact existing SL head UV layout.',
           'Use 01_sl_uv_base as immutable base; 02_mapped_face shows mapped face pixels; 03_current_final is the current composite.',
           '04_editable_face_mask alpha defines the only permitted repaint area. 05_feature_anchor_protection_guide white circles mark landmark neighborhoods that must remain unchanged.',
-          'If 07_head_uv_topology_regions and 08_head_uv_topology_triangles are supplied, use them only as approximate mesh-surface region guidance; do not assume the labels are perfect semantic segmentation.',
+          'If 07_head_uv_topology_regions and 08_head_uv_topology_triangles are supplied, use them only as approximate mesh-surface region guidance; do not assume the labels are perfect semantic segmentation. The JSON includes 3D edge adjacency welded across UV seams; adjacency is surface connectivity, not a semantic face label.',
           'Improve ONLY skin surface appearance: pores, fine lines, subtle freckles, local skin tone continuity and soft transitions.',
           'Do NOT move, resize, redraw or reinterpret eyes, eyebrows, nose, lips/mouth, jaw contour or any facial landmark.',
           'Do NOT change UV island placement, scale, orientation, seams, alpha layout or canvas dimensions.',
@@ -3248,7 +3265,8 @@
         a.href=state.three.topologyRegionCanvas.toDataURL('image/png');
         a.download='07_head_uv_topology_regions_1024.png'; a.click();
         setTimeout(()=>downloadJsonFile(manifest,'08_head_uv_topology_triangles.json'),180);
-        setStatus('已导出 UV 三角面分区图和拓扑清单；分区目前是几何启发式标注，需对照真实头模检查');
+        const aInfo=manifest.adjacency||{};
+        setStatus(`已导出拓扑：${aInfo.triangleCount||0} 面 / ${aInfo.adjacencyLinks||0} 条有向邻接 / ${aInfo.uvSeamEdgeCount||0} 条 UV 接缝边 / ${aInfo.connectedComponentCount||0} 个连通分量。语义分区仍需校验。`);
       });
       aiInput.addEventListener('change', e => {
         const file = e.target.files && e.target.files[0];
