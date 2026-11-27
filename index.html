@@ -1,0 +1,2998 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SL Skin Studio — OpenSim / Second Life UV Texture Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #020617;
+      color: #e2e8f0;
+      overflow: hidden;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    input[type="range"] {
+      accent-color: #38bdf8;
+      cursor: pointer;
+    }
+    .checker-bg {
+      background-color: #0b1120;
+      background-image:
+        linear-gradient(45deg, #131c31 25%, transparent 25%),
+        linear-gradient(-45deg, #131c31 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #131c31 75%),
+        linear-gradient(-45deg, transparent 75%, #131c31 75%);
+      background-size: 20px 20px;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <meta name="description" content="Browser-based Second Life and OpenSim skin texture studio. Local photo processing, UV editing, 3D preview and PNG export." />
+</head>
+<body class="flex flex-col h-screen w-screen bg-slate-950 text-slate-200 select-none">
+
+  <!-- 顶部全局工具栏 -->
+  <header class="h-12 shrink-0 px-3 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between gap-2 z-20">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-500 to-cyan-400 flex items-center justify-center text-slate-950 font-bold text-xs shadow">
+        UV
+      </div>
+      <div class="truncate">
+        <h1 class="text-xs sm:text-sm font-semibold text-slate-100 truncate">
+          OpenSim-next · SL Face Skin 逆向 UV 映射与失真修复引擎
+        </h1>
+        <div class="text-[10px] text-slate-400 hidden sm:block">
+          Inverse Mapping · 24 点五官控制 · 精确鼻翼宽度锁死 · Jacobian SVD 正则化 · 自适应重采样
+        </div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      <span id="statusBadge" class="px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-800 text-sky-300 border border-slate-700/80 max-w-[260px] truncate">
+        正在初始化引擎...
+      </span>
+      <button id="exportPngBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 transition shadow cursor-pointer">
+        导出 1024 PNG
+      </button>
+    </div>
+  </header>
+
+  <!-- 三栏主体工作区 -->
+  <main class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- 左栏：输入素材、原照鼻翼微调、Jacobian 失真检测与正则化控制 -->
+    <aside class="w-full lg:w-[340px] xl:w-[360px] shrink-0 bg-slate-900/85 border-b lg:border-b-0 lg:border-r border-slate-800 overflow-y-auto p-3 space-y-3">
+
+      <!-- 1. 素材上传区（无示例图片） -->
+      <section class="rounded-xl bg-slate-950/70 border border-slate-800 p-2.5 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold text-slate-200">1. 输入素材（原始照片零破坏）</h2>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <!-- 原照上传 -->
+          <div id="photoDropZone" class="relative rounded-lg border border-dashed border-sky-500/50 hover:border-sky-400 bg-slate-900/80 p-2.5 text-center cursor-pointer transition">
+            <input id="photoFileInput" type="file" accept="image/*" class="hidden" />
+            <div class="text-[11px] font-medium text-sky-300">上传正面人脸照</div>
+            <div id="photoMetaText" class="text-[10px] text-slate-400 mt-0.5 truncate">点击或拖放原图</div>
+          </div>
+
+          <!-- 真实 SL 样板皮肤上传 -->
+          <div id="templateDropZone" class="relative rounded-lg border border-dashed border-emerald-500/50 hover:border-emerald-400 bg-slate-900/80 p-2.5 text-center cursor-pointer transition">
+            <input id="templateFileInput" type="file" accept="image/*" class="hidden" />
+            <div class="text-[11px] font-medium text-emerald-300">SL 成品样板 Skin</div>
+            <div id="templateMetaText" class="text-[10px] text-slate-400 mt-0.5 truncate">内置标准样板</div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 text-[10px] text-slate-300 pt-0.5">
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input id="syncTemplateLabToggle" type="checkbox" checked class="rounded accent-emerald-400" />
+            <span>LAB 肤色同步样板</span>
+          </label>
+          <label class="flex items-center gap-1.5 cursor-pointer" title="SL 使用独立 3D 眼球，开启后自然压暗眼裂">
+            <input id="darkenEyeSlitToggle" type="checkbox" class="rounded accent-sky-400" />
+            <span>眼裂压暗</span>
+          </label>
+          <button id="resetTemplateBtn" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer">
+            还原样板
+          </button>
+        </div>
+      </section>
+
+      <!-- 2. 原照关键点与鼻翼宽度精准校准 -->
+      <section class="rounded-xl bg-slate-950/70 border border-slate-800 p-2.5 space-y-2">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold text-slate-200">2. 原照关键点与鼻翼宽度校准</h2>
+          <span id="landmarkSourceBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300 border border-slate-700">
+            等待上传
+          </span>
+        </div>
+
+        <div class="relative w-full aspect-square rounded-lg overflow-hidden border border-slate-700/80 bg-slate-950">
+          <canvas id="alignCanvas" width="512" height="512" class="w-full h-full block"></canvas>
+        </div>
+
+        <div class="flex items-center justify-between text-[10px] text-slate-300 gap-1">
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input id="showInverseGridToggle" type="checkbox" checked class="rounded accent-sky-400" />
+            <span>逆向网格</span>
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input id="showPhotoLandmarksToggle" type="checkbox" checked class="rounded accent-emerald-400" />
+            <span>关键点</span>
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer" title="开启后可在原图上直接拖拽青色左右鼻翼外缘点">
+            <input id="editPhotoNoseToggle" type="checkbox" checked class="rounded accent-cyan-400" />
+            <span class="text-cyan-300">可拖鼻翼点</span>
+          </label>
+          <button id="reSolveBtn" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 cursor-pointer">
+            重算
+          </button>
+        </div>
+
+        <!-- 鼻翼宽度精确控制面板 -->
+        <div class="rounded-lg bg-slate-900/90 border border-cyan-500/30 p-2 space-y-1.5">
+          <div class="flex items-center justify-between text-[10px]">
+            <label class="flex items-center gap-1.5 cursor-pointer text-cyan-300 font-medium">
+              <input id="lockNoseWidthToggle" type="checkbox" checked class="rounded accent-cyan-400" />
+              <span>精确锁死 UV 鼻翼宽度</span>
+            </label>
+            <span id="noseWidthInfo" class="font-mono text-cyan-200">UV 133px</span>
+          </div>
+          <div class="space-y-0.5">
+            <div class="flex justify-between text-[10px]">
+              <span class="text-slate-400">目标 UV 鼻翼宽度微调</span>
+              <span id="noseWidthOffsetVal" class="font-mono text-cyan-300">0px</span>
+            </div>
+            <input id="noseWidthOffsetSlider" type="range" min="-32" max="32" value="0" class="w-full h-1.5" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. 阶段三：Jacobian SVD 纹理失真检测报告 -->
+      <section class="rounded-xl bg-slate-950/70 border border-slate-800 p-2.5 space-y-2">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold text-slate-200">3. Jacobian SVD 纹理失真报告</h2>
+          <span id="foldCountBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800/70 font-mono">
+            折叠: 0
+          </span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-1.5 text-center">
+          <div class="rounded-lg bg-slate-900/90 border border-slate-800 p-1.5">
+            <div class="text-[9px] text-slate-400">Stretch Ratio</div>
+            <div id="metricStretch" class="text-xs font-bold font-mono text-sky-300 mt-0.5">1.00</div>
+          </div>
+          <div class="rounded-lg bg-slate-900/90 border border-slate-800 p-1.5">
+            <div class="text-[9px] text-slate-400">Area Dist.</div>
+            <div id="metricArea" class="text-xs font-bold font-mono text-amber-300 mt-0.5">1.00</div>
+          </div>
+          <div class="rounded-lg bg-slate-900/90 border border-slate-800 p-1.5">
+            <div class="text-[9px] text-slate-400">Smoothness</div>
+            <div id="metricSmooth" class="text-xs font-bold font-mono text-emerald-300 mt-0.5">0.00</div>
+          </div>
+        </div>
+
+        <!-- 6 大区域失真细分 -->
+        <div class="grid grid-cols-2 gap-1 text-[10px] font-mono">
+          <div class="flex justify-between px-1.5 py-0.5 rounded bg-slate-900/60"><span>额头</span><span id="regForehead">-</span></div>
+          <div class="flex justify-between px-1.5 py-0.5 rounded bg-slate-900/60"><span>眼周</span><span id="regEyes">-</span></div>
+          <div class="flex justify-between px-1.5 py-0.5 rounded bg-slate-900/60"><span>鼻子</span><span id="regNose">-</span></div>
+          <div class="flex justify-between px-1.5 py-0.5 rounded bg-slate-900/60"><span>脸颊</span><span id="regCheeks">-</span></div>
+          <div class="flex justify-between px-1.5 py-0.5 rounded bg-slate-900/60"><span>嘴周</span><span id="regMouth">-</span></div>
+          <div class="flex justify-between px-1.5 py-0.5 rounded bg-slate-900/60"><span>下巴</span><span id="regChin">-</span></div>
+        </div>
+
+        <div id="conflictWarningBox" class="hidden text-[10px] rounded-lg px-2 py-1.5 bg-amber-950/70 border border-amber-700/70 text-amber-200 leading-relaxed"></div>
+      </section>
+
+      <!-- 4. 阶段四：约束网格变形与失真正则化能量权重 -->
+      <section class="rounded-xl bg-slate-950/70 border border-slate-800 p-2.5 space-y-2">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold text-slate-200">4. 约束网格与失真正则化</h2>
+          <button id="resetWeightsBtn" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer">
+            默认权重
+          </button>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="space-y-0.5">
+            <div class="flex justify-between text-[10px]">
+              <span class="text-sky-300">λ_l 五官控制点约束权重</span>
+              <span id="lambdaLandmarkVal" class="font-mono text-sky-300">0.88</span>
+            </div>
+            <input id="lambdaLandmarkSlider" type="range" min="10" max="100" value="88" class="w-full h-1.5" />
+          </div>
+
+          <div class="space-y-0.5">
+            <div class="flex justify-between text-[10px]">
+              <span class="text-cyan-300">λ_s 各向异性拉伸惩罚</span>
+              <span id="lambdaStretchVal" class="font-mono text-cyan-300">0.65</span>
+            </div>
+            <input id="lambdaStretchSlider" type="range" min="0" max="100" value="65" class="w-full h-1.5" />
+          </div>
+
+          <div class="space-y-0.5">
+            <div class="flex justify-between text-[10px]">
+              <span class="text-amber-300">λ_a 局部面积变化惩罚</span>
+              <span id="lambdaAreaVal" class="font-mono text-amber-300">0.35</span>
+            </div>
+            <input id="lambdaAreaSlider" type="range" min="0" max="100" value="35" class="w-full h-1.5" />
+          </div>
+
+          <div class="space-y-0.5">
+            <div class="flex justify-between text-[10px]">
+              <span class="text-emerald-300">λ_r 相邻网格连续平滑</span>
+              <span id="lambdaSmoothVal" class="font-mono text-emerald-300">0.45</span>
+            </div>
+            <input id="lambdaSmoothSlider" type="range" min="5" max="100" value="45" class="w-full h-1.5" />
+          </div>
+
+          <div class="space-y-0.5">
+            <div class="flex justify-between text-[10px]">
+              <span class="text-pink-300">五官刚性保护倍增 (眼/鼻/嘴)</span>
+              <span id="featureRigidityVal" class="font-mono text-pink-300">1.8x</span>
+            </div>
+            <input id="featureRigiditySlider" type="range" min="10" max="35" value="18" class="w-full h-1.5" />
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. 阶段五与六：自适应采样、独立 UV Mask 与样板叠印校验 -->
+      <section class="rounded-xl bg-slate-950/70 border border-slate-800 p-2.5 space-y-2">
+        <h2 class="text-xs font-semibold text-slate-200">5. 采样策略、UV 接缝与叠印校验</h2>
+
+        <div class="flex items-center justify-between gap-2 text-[10px]">
+          <span class="text-slate-300 shrink-0">纹理采样核</span>
+          <select id="samplerModeSelect" class="flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-200">
+            <option value="auto" selected>Auto (Jacobian 驱动: EWA + Lanczos + Bicubic)</option>
+            <option value="aniso">Anisotropic EWA (各向异性椭圆加权)</option>
+            <option value="lanczos">Lanczos-3 (高清晰毛孔保留)</option>
+            <option value="bicubic">Catmull-Rom Bicubic (平滑双三次)</option>
+          </select>
+        </div>
+
+        <div class="space-y-0.5">
+          <div class="flex justify-between text-[10px]">
+            <span class="text-slate-300">脸型遮罩边界羽化 (防竖直切痕)</span>
+            <span id="featherVal" class="font-mono text-slate-200">46px</span>
+          </div>
+          <input id="featherSlider" type="range" min="12" max="90" value="46" class="w-full h-1.5" />
+        </div>
+
+        <div class="space-y-0.5">
+          <div class="flex justify-between text-[10px]">
+            <span class="text-sky-300">多频无缝过渡与边界肤色弥合</span>
+            <span id="seamlessBlendVal" class="font-mono text-sky-300">88%</span>
+          </div>
+          <input id="seamlessBlendSlider" type="range" min="0" max="100" value="88" class="w-full h-1.5" />
+        </div>
+
+        <div class="space-y-0.5">
+          <div class="flex justify-between text-[10px]">
+            <span class="text-slate-300">UV 岛屿边缘扩边 (Padding)</span>
+            <span id="paddingVal" class="font-mono text-slate-200">6px</span>
+          </div>
+          <input id="paddingSlider" type="range" min="0" max="16" value="6" class="w-full h-1.5" />
+        </div>
+
+        <div class="space-y-0.5">
+          <div class="flex justify-between text-[10px]">
+            <span class="text-emerald-300">样板皮肤叠印透视校验</span>
+            <span id="overlayAlphaVal" class="font-mono text-emerald-300">0%</span>
+          </div>
+          <input id="overlayAlphaSlider" type="range" min="0" max="100" value="0" class="w-full h-1.5" />
+        </div>
+      </section>
+    </aside>
+
+    <!-- 中栏：1024×1024 成品 UV 贴图画布 -->
+    <section class="flex-1 min-w-0 min-h-0 flex flex-col bg-slate-950 relative overflow-hidden">
+      <!-- 中栏顶部控制条 -->
+      <div class="shrink-0 px-3 py-2 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div class="flex items-center gap-1">
+          <button data-slot="head" class="slot-tab px-2.5 py-1 rounded-md font-medium bg-sky-500 text-slate-950 cursor-pointer">Head</button>
+          <button data-slot="upper" class="slot-tab px-2.5 py-1 rounded-md font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">Upper</button>
+          <button data-slot="lower" class="slot-tab px-2.5 py-1 rounded-md font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">Lower</button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-300">
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input id="showControlPtsToggle" type="checkbox" checked class="rounded accent-cyan-400" />
+            <span>五官控制点</span>
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input id="editControlPtsToggle" type="checkbox" class="rounded accent-pink-400" />
+            <span class="text-pink-300">拖拽编辑</span>
+          </label>
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input id="mirrorEditToggle" type="checkbox" checked class="rounded accent-violet-400" />
+            <span>对称</span>
+          </label>
+          <button id="resetUvPtsBtn" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-slate-200 cursor-pointer">
+            重置控制点
+          </button>
+
+          <span class="text-slate-700">|</span>
+
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input id="compareToggle" type="checkbox" class="rounded accent-amber-400" />
+            <span class="text-amber-300">前后对比</span>
+          </label>
+
+          <select id="heatmapModeSelect" class="bg-slate-800 border border-slate-700 rounded px-2 py-0.5 text-[11px] text-slate-200">
+            <option value="none" selected>热力图: 关闭</option>
+            <option value="stretch">热力图: Stretch Ratio</option>
+            <option value="area">热力图: Area Distortion</option>
+            <option value="smooth">热力图: Smoothness</option>
+            <option value="mask">可视化: 独立 UV Mask</option>
+          </select>
+
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input id="showSlZonesToggle" type="checkbox" class="rounded accent-slate-400" />
+            <span>SL 分区</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 视口容器 -->
+      <div id="uvViewport" class="flex-1 min-h-0 relative overflow-hidden checker-bg cursor-grab active:cursor-grabbing">
+        <div id="uvTransformLayer" class="absolute top-0 left-0 origin-top-left will-change-transform">
+          <canvas id="uvDisplayCanvas" width="1024" height="1024" class="block shadow-2xl border border-slate-700/70"></canvas>
+        </div>
+
+        <!-- 左上角操作提示 -->
+        <div class="pointer-events-none absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-slate-950/80 border border-slate-800 text-[10px] text-slate-300 backdrop-blur">
+          滚轮定点缩放 · 左键拖拽移动 · 双击适应窗口 <span id="hoverPtInfo" class="text-cyan-300 font-mono ml-1"></span>
+        </div>
+
+        <!-- 右下角缩放工具条 -->
+        <div class="absolute bottom-3 right-3 flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-950/90 border border-slate-700/80 shadow-lg text-xs backdrop-blur">
+          <button id="zoomOutBtn" class="w-6 h-6 rounded hover:bg-slate-800 text-slate-200 font-bold cursor-pointer">-</button>
+          <span id="zoomPctLabel" class="w-12 text-center font-mono text-[11px] text-sky-300">100%</span>
+          <button id="zoomInBtn" class="w-6 h-6 rounded hover:bg-slate-800 text-slate-200 font-bold cursor-pointer">+</button>
+          <span class="text-slate-700 mx-0.5">|</span>
+          <button id="zoom100Btn" class="px-1.5 py-0.5 rounded hover:bg-slate-800 text-[11px] text-slate-300 cursor-pointer">1:1</button>
+          <button id="zoomFitBtn" class="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-[11px] text-sky-300 border border-sky-500/40 cursor-pointer">适应</button>
+        </div>
+      </div>
+
+      <!-- 中栏底部状态条 -->
+      <div class="shrink-0 h-7 px-3 bg-slate-900/95 border-t border-slate-800 flex items-center justify-between text-[10px] text-slate-400">
+        <div class="flex items-center gap-2">
+          <span id="skinSwatch" class="inline-block w-3 h-3 rounded border border-slate-600" style="background:#d8a78c;"></span>
+          <span>采样肤色: <span id="skinHexLabel" class="font-mono text-slate-200">#D8A78C</span></span>
+        </div>
+        <div class="font-mono text-slate-300">
+          Inverse Mapping · 1024×1024 PNG (纯净导出无叠加)
+        </div>
+      </div>
+    </section>
+
+    <!-- 右栏：Three.js 真实 3D 模型 PBR 预览 -->
+    <aside class="w-full lg:w-[300px] xl:w-[340px] h-[280px] lg:h-auto shrink-0 bg-slate-900/90 border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col">
+      <div class="shrink-0 px-3 py-2 border-b border-slate-800 flex items-center justify-between gap-2">
+        <div class="text-xs font-semibold text-slate-200">3D 真实模型预览</div>
+        <div class="flex items-center gap-1.5">
+          <button id="retryRuth2Btn" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-emerald-300 cursor-pointer">
+            拉取 Ruth2
+          </button>
+          <label class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-sky-300 cursor-pointer">
+            导入模型
+            <input id="modelFileInput" type="file" accept=".dae,.glb,.gltf,.obj" class="hidden" />
+          </label>
+        </div>
+      </div>
+
+      <div id="threeContainer" class="flex-1 min-h-0 relative bg-slate-950 overflow-hidden">
+        <div id="threePlaceholder" class="absolute inset-0 flex flex-col items-center justify-center p-4 text-center pointer-events-none z-10">
+          <div class="text-xs font-semibold text-slate-300 mb-1">正在拉取真实 Ruth2 头部网格...</div>
+          <div id="threeStatusText" class="text-[10px] text-slate-400 leading-relaxed max-w-[240px]">
+            若当前预览环境限制外网，请点击右上角或直接拖放本地 <span class="text-sky-300">.dae / .glb / .obj</span> 真实 SL 头部模型即可实时预览换肤效果。
+          </div>
+        </div>
+      </div>
+
+      <div class="shrink-0 p-2 border-t border-slate-800 bg-slate-900/95 space-y-1.5 text-[10px]">
+        <div class="flex items-center justify-between gap-1">
+          <span class="text-slate-400">模型朝向:</span>
+          <div class="flex items-center gap-1">
+            <button data-yaw="0" class="yaw-btn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">0°</button>
+            <button data-yaw="90" class="yaw-btn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">+90°</button>
+            <button data-yaw="-90" class="yaw-btn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">-90°</button>
+            <button data-yaw="180" class="yaw-btn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">180°</button>
+          </div>
+        </div>
+        <div class="flex items-center justify-between text-slate-300">
+          <label class="flex items-center gap-1 cursor-pointer">
+            <input id="flipUvYToggle" type="checkbox" class="rounded accent-sky-400" />
+            <span>翻转模型 UV-Y</span>
+          </label>
+          <span id="modelInfoText" class="text-slate-400 font-mono truncate max-w-[150px]">未加载网格</span>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+
+    // 过滤 MediaPipe TFLite WASM 发往 stderr 的无害 INFO 日志
+    const _origConsoleError = console.error.bind(console);
+    console.error = (...args) => {
+      const msg = args.map(a => String(a || '')).join(' ');
+      if (msg.includes('INFO: Created TensorFlow Lite') || msg.includes('XNNPACK delegate')) {
+        console.info(...args);
+        return;
+      }
+      _origConsoleError(...args);
+    };
+
+    // =========================================================================
+    // 1. 常量配置与工具函数
+    // =========================================================================
+    const TEX_SIZE = 1024;
+    const GRID_COLS = 40;
+    const GRID_ROWS = 28;
+    const UV_MIN_U = 0.01;
+    const UV_MAX_U = 0.99;
+    const UV_MIN_V = 0.01;
+    const UV_MAX_V = 0.63;
+
+    // 经核实的官方 Ruth2v4HeadDraft09.dae 多镜像地址
+    const AUTO_MODEL_MIRRORS = [
+      'https://cdn.jsdelivr.net/gh/RuthAndRoth/Ruth2@master/Contrib/Ada%20Radius/Ruth2v4HeadDraft09.dae',
+      'https://fastly.jsdelivr.net/gh/RuthAndRoth/Ruth2@master/Contrib/Ada%20Radius/Ruth2v4HeadDraft09.dae',
+      'https://gcore.jsdelivr.net/gh/RuthAndRoth/Ruth2@master/Contrib/Ada%20Radius/Ruth2v4HeadDraft09.dae',
+      'https://cdn.statically.io/gh/RuthAndRoth/Ruth2/master/Contrib/Ada%20Radius/Ruth2v4HeadDraft09.dae',
+      'https://raw.githubusercontent.com/RuthAndRoth/Ruth2/master/Contrib/Ada%20Radius/Ruth2v4HeadDraft09.dae'
+    ];
+
+    // MediaPipe 36 点真实脸型外轮廓（用于原照空间多边形软遮罩，防白背景穿帮）
+    const FACE_OVAL_INDICES = [
+      10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288,
+      397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136,
+      172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109
+    ];
+
+    // 24 个核心五官 UV 控制点定义（按参考 SL Head Skin 精确标定）
+    // 注意：左右鼻翼 (noseL / noseR) 采用肉质鼻翼外缘，单独高权重锁定
+    const CONTROL_POINTS_SPEC = [
+      // 眉毛 (6)
+      { id: 'browLO', idx: 46,  label: '左眉尾', group: 'brow',  color: '#a78bfa', mirror: 'browRO', u: 0.275, v: 0.186, w: 1.0 },
+      { id: 'browLM', idx: 105, label: '左眉峰', group: 'brow',  color: '#a78bfa', mirror: 'browRM', u: 0.358, v: 0.160, w: 1.1 },
+      { id: 'browLI', idx: 55,  label: '左眉头', group: 'brow',  color: '#a78bfa', mirror: 'browRI', u: 0.448, v: 0.182, w: 1.1 },
+      { id: 'browRI', idx: 285, label: '右眉头', group: 'brow',  color: '#a78bfa', mirror: 'browLI', u: 0.552, v: 0.182, w: 1.1 },
+      { id: 'browRM', idx: 334, label: '右眉峰', group: 'brow',  color: '#a78bfa', mirror: 'browLM', u: 0.642, v: 0.160, w: 1.1 },
+      { id: 'browRO', idx: 276, label: '右眉尾', group: 'brow',  color: '#a78bfa', mirror: 'browLO', u: 0.725, v: 0.186, w: 1.0 },
+      // 双眼 (8)
+      { id: 'eyeLO',  idx: 33,  label: '左外眼角', group: 'eye', color: '#34d399', mirror: 'eyeRO',  u: 0.305, v: 0.224, w: 1.4 },
+      { id: 'eyeLI',  idx: 133, label: '左内眼角', group: 'eye', color: '#34d399', mirror: 'eyeRI',  u: 0.430, v: 0.228, w: 1.4 },
+      { id: 'eyeLT',  idx: 159, label: '左上眼睑', group: 'eye', color: '#34d399', mirror: 'eyeRT',  u: 0.368, v: 0.203, w: 1.2 },
+      { id: 'eyeLB',  idx: 145, label: '左下眼睑', group: 'eye', color: '#34d399', mirror: 'eyeRB',  u: 0.368, v: 0.238, w: 1.2 },
+      { id: 'eyeRI',  idx: 362, label: '右内眼角', group: 'eye', color: '#34d399', mirror: 'eyeLI',  u: 0.570, v: 0.228, w: 1.4 },
+      { id: 'eyeRO',  idx: 263, label: '右外眼角', group: 'eye', color: '#34d399', mirror: 'eyeLO',  u: 0.695, v: 0.224, w: 1.4 },
+      { id: 'eyeRT',  idx: 386, label: '右上眼睑', group: 'eye', color: '#34d399', mirror: 'eyeLT',  u: 0.632, v: 0.203, w: 1.2 },
+      { id: 'eyeRB',  idx: 374, label: '右下眼睑', group: 'eye', color: '#34d399', mirror: 'eyeLB',  u: 0.632, v: 0.238, w: 1.2 },
+      // 鼻子 (4) —— noseL/noseR 为肉质鼻翼最外缘
+      { id: 'noseBridge', idx: 168, label: '鼻根', group: 'nose', color: '#22d3ee', mirror: null,     u: 0.500, v: 0.215, w: 1.3 },
+      { id: 'noseTip',    idx: 1,   label: '鼻尖', group: 'nose', color: '#22d3ee', mirror: null,     u: 0.500, v: 0.318, w: 1.5 },
+      { id: 'noseL',      idx: 48,  label: '左鼻翼外缘', group: 'nose', color: '#22d3ee', mirror: 'noseR', u: 0.435, v: 0.326, w: 2.2 },
+      { id: 'noseR',      idx: 278, label: '右鼻翼外缘', group: 'nose', color: '#22d3ee', mirror: 'noseL', u: 0.565, v: 0.326, w: 2.2 },
+      // 嘴巴 (4)
+      { id: 'mouthL', idx: 61,  label: '左嘴角', group: 'mouth', color: '#f472b6', mirror: 'mouthR', u: 0.410, v: 0.410, w: 1.5 },
+      { id: 'mouthR', idx: 291, label: '右嘴角', group: 'mouth', color: '#f472b6', mirror: 'mouthL', u: 0.590, v: 0.410, w: 1.5 },
+      { id: 'mouthT', idx: 0,   label: '上唇峰', group: 'mouth', color: '#f472b6', mirror: null,     u: 0.500, v: 0.385, w: 1.4 },
+      { id: 'mouthB', idx: 17,  label: '下唇底', group: 'mouth', color: '#f472b6', mirror: null,     u: 0.500, v: 0.444, w: 1.4 },
+      // 额头与下巴 (2)
+      { id: 'forehead', idx: 10,  label: '额头顶', group: 'frame', color: '#fbbf24', mirror: null, u: 0.500, v: 0.045, w: 0.75 },
+      { id: 'chin',     idx: 152, label: '下巴底', group: 'frame', color: '#fbbf24', mirror: null, u: 0.500, v: 0.525, w: 0.9 }
+    ];
+
+    const SKELETON_EDGES = [
+      ['browLO', 'browLM'], ['browLM', 'browLI'],
+      ['browRI', 'browRM'], ['browRM', 'browRO'],
+      ['eyeLO', 'eyeLT'], ['eyeLT', 'eyeLI'], ['eyeLI', 'eyeLB'], ['eyeLB', 'eyeLO'],
+      ['eyeRI', 'eyeRT'], ['eyeRT', 'eyeRO'], ['eyeRO', 'eyeRB'], ['eyeRB', 'eyeRI'],
+      ['noseBridge', 'noseTip'], ['noseL', 'noseTip'], ['noseTip', 'noseR'], ['noseL', 'noseR'],
+      ['mouthL', 'mouthT'], ['mouthT', 'mouthR'], ['mouthR', 'mouthB'], ['mouthB', 'mouthL']
+    ];
+
+    function makeCanvas(w, h) {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      return c;
+    }
+
+    function clamp(v, lo, hi) {
+      return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    function setStatus(msg) {
+      const el = document.getElementById('statusBadge');
+      if (el) el.textContent = msg;
+    }
+
+    // =========================================================================
+    // 2. 全局状态
+    // =========================================================================
+    const state = {
+      faceLandmarker: null,
+      activeSlot: 'head',
+
+      // 原始照片只读缓存（绝不做破坏性缩放或拉宽）
+      photoCanvas: null,
+      photoPixels: null,
+      photoW: 0,
+      photoH: 0,
+      photoLandmarks: null, // 468 点（像素坐标）
+      photoControlPts: null, // 24 个对应原照像素坐标 { id: {x, y} }
+      photoFaceMaskCanvas: null,
+      photoFaceMaskData: null,
+
+      // 目标 SL UV 24 点控制坐标（归一化 0..1）
+      targetUvPts: {},
+      noseWidthOffsetPx: 0,
+      lockNoseWidth: true,
+
+      // 样板与输出贴图
+      baseTemplates: {
+        head: makeCanvas(TEX_SIZE, TEX_SIZE),
+        upper: makeCanvas(TEX_SIZE, TEX_SIZE),
+        lower: makeCanvas(TEX_SIZE, TEX_SIZE)
+      },
+      customHeadTemplate: null,
+      finalTextures: {
+        head: makeCanvas(TEX_SIZE, TEX_SIZE),
+        upper: makeCanvas(TEX_SIZE, TEX_SIZE),
+        lower: makeCanvas(TEX_SIZE, TEX_SIZE)
+      },
+      rigidCompareCanvas: makeCanvas(TEX_SIZE, TEX_SIZE),
+      independentUvMaskData: new Float32Array(TEX_SIZE * TEX_SIZE),
+      sampledSkinRgb: [216, 167, 140],
+
+      // 逆向映射网格状态（GRID_ROWS+1 行 × GRID_COLS+1 列）
+      gridX: null,
+      gridY: null,
+      cellMetrics: null, // 每个单元格的 Jacobian SVD 失真指标
+      globalMetrics: {
+        stretch: 1, area: 1, smooth: 0, folds: 0,
+        regions: { forehead: 1, eyes: 1, nose: 1, cheeks: 1, mouth: 1, chin: 1 },
+        conflicts: []
+      },
+
+      // 优化权重
+      lambdaLandmark: 0.88,
+      lambdaStretch: 0.65,
+      lambdaArea: 0.35,
+      lambdaSmooth: 0.45,
+      featureRigidity: 1.8,
+      samplerMode: 'auto',
+      featherPx: 46,
+      seamlessBlend: 0.88,
+      paddingPx: 6,
+      overlayAlpha: 0,
+      syncTemplateLab: true,
+      darkenEyeSlit: false,
+
+      // 视口交互状态
+      uvZoom: 1,
+      uvPanX: 0,
+      uvPanY: 0,
+      isPanningUv: false,
+      draggingUvPtId: null,
+      hoverUvPtId: null,
+      draggingCompareLine: false,
+      compareRatio: 0.5,
+      draggingPhotoNoseId: null,
+      lastMouseX: 0,
+      lastMouseY: 0,
+
+      // Three.js 真实 3D 预览状态
+      three: {
+        scene: null,
+        camera: null,
+        renderer: null,
+        controls: null,
+        modelRoot: null,
+        headTexture: null,
+        headMaterials: [],
+        flipUvY: false
+      }
+    };
+
+    function createDefaultUvPts() {
+      const map = {};
+      for (const spec of CONTROL_POINTS_SPEC) {
+        map[spec.id] = { u: spec.u, v: spec.v };
+      }
+      return map;
+    }
+
+    // 获取含鼻翼宽度微调滑块后的实际目标 UV 控制点
+    function getEffectiveUvPts() {
+      const out = {};
+      const halfDeltaU = (state.noseWidthOffsetPx * 0.5) / TEX_SIZE;
+      for (const spec of CONTROL_POINTS_SPEC) {
+        const base = state.targetUvPts[spec.id] || { u: spec.u, v: spec.v };
+        let u = base.u;
+        let v = base.v;
+        if (spec.id === 'noseL') u = clamp(u - halfDeltaU, 0.36, 0.485);
+        if (spec.id === 'noseR') u = clamp(u + halfDeltaU, 0.515, 0.64);
+        out[spec.id] = { u, v };
+      }
+      return out;
+    }
+
+    // =========================================================================
+    // 3. 色彩空间转换 (sRGB <-> CIELAB) 与内置 SL 标准三段式样板皮肤
+    // =========================================================================
+    function rgbToLab(r, g, b) {
+      let sr = r / 255, sg = g / 255, sb = b / 255;
+      sr = sr > 0.04045 ? Math.pow((sr + 0.055) / 1.055, 2.4) : sr / 12.92;
+      sg = sg > 0.04045 ? Math.pow((sg + 0.055) / 1.055, 2.4) : sg / 12.92;
+      sb = sb > 0.04045 ? Math.pow((sb + 0.055) / 1.055, 2.4) : sb / 12.92;
+      let x = (sr * 0.4124 + sg * 0.3576 + sb * 0.1805) / 0.95047;
+      let y = (sr * 0.2126 + sg * 0.7152 + sb * 0.0722) / 1.00000;
+      let z = (sr * 0.0193 + sg * 0.1192 + sb * 0.9505) / 1.08883;
+      const f = t => t > 0.008856 ? Math.cbrt(t) : (7.787 * t + 16 / 116);
+      x = f(x); y = f(y); z = f(z);
+      return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+    }
+
+    function labToRgb(L, a, b) {
+      let y = (L + 16) / 116;
+      let x = a / 500 + y;
+      let z = y - b / 200;
+      const inv = t => {
+        const t3 = t * t * t;
+        return t3 > 0.008856 ? t3 : (t - 16 / 116) / 7.787;
+      };
+      x = inv(x) * 0.95047;
+      y = inv(y) * 1.00000;
+      z = inv(z) * 1.08883;
+      let r = x *  3.2406 + y * -1.5372 + z * -0.4986;
+      let g = x * -0.9689 + y *  1.8758 + z *  0.0415;
+      let bl = x *  0.0557 + y * -0.2040 + z *  1.0570;
+      const comp = c => c > 0.0031308 ? (1.055 * Math.pow(c, 1 / 2.4) - 0.055) : 12.92 * c;
+      return [
+        clamp(Math.round(comp(r) * 255), 0, 255),
+        clamp(Math.round(comp(g) * 255), 0, 255),
+        clamp(Math.round(comp(bl) * 255), 0, 255)
+      ];
+    }
+
+    function rgbToHex(r, g, b) {
+      return '#' + [r, g, b].map(v => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+    }
+
+    // 生成内置标准 SL 三段式样板底图（对照 Robin Wood Head 拓扑，含双耳/口腔/牙齿/右上睫毛保护区）
+    function buildBuiltInTemplates() {
+      const baseColor = '#d6a489';
+
+      // Head 样板
+      const hc = state.baseTemplates.head.getContext('2d');
+      hc.fillStyle = baseColor;
+      hc.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
+
+      // 面部柔和明暗立体基底
+      const faceGrad = hc.createRadialGradient(512, 290, 40, 512, 310, 480);
+      faceGrad.addColorStop(0, 'rgba(255, 232, 218, 0.25)');
+      faceGrad.addColorStop(0.65, 'rgba(214, 164, 137, 0.0)');
+      faceGrad.addColorStop(1, 'rgba(135, 86, 62, 0.22)');
+      hc.fillStyle = faceGrad;
+      hc.fillRect(0, 0, TEX_SIZE, 640);
+
+      // 下颌与颈部柔和过渡阴影
+      const neckGrad = hc.createLinearGradient(0, 490, 0, 640);
+      neckGrad.addColorStop(0, 'rgba(120, 74, 52, 0.0)');
+      neckGrad.addColorStop(0.5, 'rgba(120, 74, 52, 0.16)');
+      neckGrad.addColorStop(1, 'rgba(120, 74, 52, 0.0)');
+      hc.fillStyle = neckGrad;
+      hc.fillRect(280, 490, 464, 150);
+
+      // 左右双耳（标准 SL Head UV 底部左右两侧 x:0.01~0.20, 0.80~0.99, y:0.66~0.99）
+      const drawEar = (cx, flip) => {
+        hc.save();
+        hc.translate(cx, 845);
+        hc.scale(flip, 1);
+        const eg = hc.createRadialGradient(0, 0, 12, 0, 0, 120);
+        eg.addColorStop(0, '#c68d70');
+        eg.addColorStop(0.6, '#d6a489');
+        eg.addColorStop(1, '#ba8265');
+        hc.fillStyle = eg;
+        hc.beginPath();
+        hc.ellipse(0, 0, 76, 132, 0.08, 0, Math.PI * 2);
+        hc.fill();
+        // 耳廓内阴影
+        hc.fillStyle = 'rgba(105, 58, 38, 0.38)';
+        hc.beginPath();
+        hc.ellipse(-8, 6, 40, 76, 0.1, 0, Math.PI * 2);
+        hc.fill();
+        hc.fillStyle = 'rgba(235, 192, 168, 0.45)';
+        hc.beginPath();
+        hc.ellipse(12, -10, 22, 54, -0.1, 0, Math.PI * 2);
+        hc.fill();
+        hc.restore();
+      };
+      drawEar(104, 1);
+      drawEar(920, -1);
+
+      // 口腔、舌头与上下排牙齿（精准位于底部正中 y: 0.75~1.00，皮肤染色时自动保护）
+      hc.fillStyle = '#3b1014';
+      hc.fillRect(468, 768, 88, 84);
+      const tongueGrad = hc.createRadialGradient(512, 872, 10, 512, 875, 68);
+      tongueGrad.addColorStop(0, '#c66a6c');
+      tongueGrad.addColorStop(1, '#7d2a30');
+      hc.fillStyle = tongueGrad;
+      hc.beginPath();
+      hc.ellipse(512, 875, 56, 66, 0, 0, Math.PI * 2);
+      hc.fill();
+      // 牙龈与牙齿
+      hc.fillStyle = '#8b353c';
+      hc.fillRect(422, 938, 180, 86);
+      for (let row = 0; row < 2; row++) {
+        const y0 = row === 0 ? 950 : 982;
+        for (let i = 0; i < 10; i++) {
+          const x0 = 428 + i * 16.8;
+          hc.fillStyle = '#f2ece4';
+          hc.beginPath();
+          hc.roundRect(x0, y0, 15.2, 26, 4);
+          hc.fill();
+          hc.strokeStyle = 'rgba(110, 55, 55, 0.35)';
+          hc.lineWidth = 1;
+          hc.stroke();
+        }
+      }
+
+      // 右上角睫毛保护区 (x: 0.88~1.00, y: 0.00~0.08)
+      hc.fillStyle = '#1b1514';
+      for (let x = 908; x < 1020; x += 4) {
+        hc.fillRect(x, 4, 2, 54 + (x % 12));
+      }
+
+      // Upper 与 Lower 身体样板
+      for (const slot of ['upper', 'lower']) {
+        const ctx = state.baseTemplates[slot].getContext('2d');
+        ctx.fillStyle = baseColor;
+        ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
+        const g = ctx.createRadialGradient(512, 420, 80, 512, 512, 620);
+        g.addColorStop(0, 'rgba(255, 232, 218, 0.14)');
+        g.addColorStop(1, 'rgba(120, 72, 50, 0.16)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
+      }
+    }
+
+    // 判断是否为 Head 样板保护区（口腔/舌头/牙齿 & 右上睫毛）
+    function isHeadProtectedPixel(x, y) {
+      if (x >= 892 && y <= 88) return true; // 右上角睫毛
+      if (x >= 410 && x <= 614 && y >= 752) return true; // 口腔/舌头/牙齿
+      return false;
+    }
+
+    // CIELAB 肤色同步样板（保护口腔/牙齿/睫毛不被染色）
+    function syncTemplateCanvasToSkin(srcCanvas, targetRgb, isHead) {
+      const out = makeCanvas(TEX_SIZE, TEX_SIZE);
+      const ctx = out.getContext('2d');
+      ctx.drawImage(srcCanvas, 0, 0, TEX_SIZE, TEX_SIZE);
+      if (!state.syncTemplateLab) return out;
+
+      const img = ctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE);
+      const d = img.data;
+
+      // 采样样板双颊中值肤色
+      let sumR = 0, sumG = 0, sumB = 0, cnt = 0;
+      const samplePts = isHead
+        ? [[250, 320], [774, 320], [512, 110], [280, 420], [744, 420]]
+        : [[512, 512], [350, 400], [674, 400]];
+      for (const [sx, sy] of samplePts) {
+        for (let dy = -8; dy <= 8; dy += 2) {
+          for (let dx = -8; dx <= 8; dx += 2) {
+            const idx = ((sy + dy) * TEX_SIZE + (sx + dx)) * 4;
+            sumR += d[idx]; sumG += d[idx + 1]; sumB += d[idx + 2];
+            cnt++;
+          }
+        }
+      }
+      const tplLab = rgbToLab(sumR / cnt, sumG / cnt, sumB / cnt);
+      const tgtLab = rgbToLab(targetRgb[0], targetRgb[1], targetRgb[2]);
+      const dL = tgtLab[0] - tplLab[0];
+      const da = tgtLab[1] - tplLab[1];
+      const db = tgtLab[2] - tplLab[2];
+
+      for (let y = 0; y < TEX_SIZE; y++) {
+        for (let x = 0; x < TEX_SIZE; x++) {
+          if (isHead && isHeadProtectedPixel(x, y)) continue;
+          const idx = (y * TEX_SIZE + x) * 4;
+          const lab = rgbToLab(d[idx], d[idx + 1], d[idx + 2]);
+          const rgb = labToRgb(
+            clamp(lab[0] + dL, 5, 97),
+            clamp(lab[1] + da, -60, 60),
+            clamp(lab[2] + db, -60, 60)
+          );
+          d[idx] = rgb[0];
+          d[idx + 1] = rgb[1];
+          d[idx + 2] = rgb[2];
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      return out;
+    }
+
+    // =========================================================================
+    // 4. MediaPipe 468 点人脸检测 + 肉质鼻翼最外缘精准提取
+    // =========================================================================
+    async function initMediaPipe() {
+      try {
+        setStatus('正在加载 MediaPipe 468 点检测引擎...');
+        const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+        const filesetResolver = await vision.FilesetResolver.forVisionTasks(
+          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+        );
+        state.faceLandmarker = await vision.FaceLandmarker.createFromOptions(filesetResolver, {
+          baseOptions: {
+            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+            delegate: 'CPU'
+          },
+          runningMode: 'IMAGE',
+          numFaces: 1
+        });
+        setStatus('MediaPipe 引擎就绪，请上传正面人脸照片');
+      } catch (err) {
+        console.warn('MediaPipe 加载失败，将使用备用几何估计:', err);
+        setStatus('MediaPipe 离线受限（已启用备用几何对齐）');
+      }
+    }
+
+    // 从 MediaPipe 468 点中精准提取 24 个原照控制点
+    // 关键修复：左右鼻翼取肉质鼻翼最外缘包络（综合 48/64/102/219 与 278/294/331/439），解决此前鼻翼偏窄/偏外问题
+    function extractPhotoControlPoints(lms, pw, ph) {
+      const pts = {};
+      for (const spec of CONTROL_POINTS_SPEC) {
+        const p = lms[spec.idx] || lms[1];
+        pts[spec.id] = { x: p.x * pw, y: p.y * ph };
+      }
+
+      // 肉质左鼻翼外缘（图像左侧 x 最小点）
+      const leftAlarIds = [48, 64, 102, 219];
+      let minLx = Infinity, sumLy = 0, cntL = 0;
+      for (const id of leftAlarIds) {
+        if (lms[id]) {
+          const px = lms[id].x * pw;
+          if (px < minLx) minLx = px;
+          sumLy += lms[id].y * ph;
+          cntL++;
+        }
+      }
+      if (cntL > 0) {
+        // 取最外缘与鼻翼主点 (48) 的稳健融合，确保精准贴合肉质鼻翼最宽处
+        const p48x = lms[48].x * pw;
+        pts.noseL = {
+          x: minLx * 0.72 + p48x * 0.28,
+          y: (lms[48].y * ph * 0.55 + (sumLy / cntL) * 0.45)
+        };
+      }
+
+      // 肉质右鼻翼外缘（图像右侧 x 最大点）
+      const rightAlarIds = [278, 294, 331, 439];
+      let maxRx = -Infinity, sumRy = 0, cntR = 0;
+      for (const id of rightAlarIds) {
+        if (lms[id]) {
+          const px = lms[id].x * pw;
+          if (px > maxRx) maxRx = px;
+          sumRy += lms[id].y * ph;
+          cntR++;
+        }
+      }
+      if (cntR > 0) {
+        const p278x = lms[278].x * pw;
+        pts.noseR = {
+          x: maxRx * 0.72 + p278x * 0.28,
+          y: (lms[278].y * ph * 0.55 + (sumRy / cntR) * 0.45)
+        };
+      }
+
+      return pts;
+    }
+
+    // 离线备用 468 点近似结构
+    function buildFallbackPhotoLandmarks(pw, ph) {
+      const lms = new Array(468);
+      for (let i = 0; i < 468; i++) lms[i] = { x: 0.5, y: 0.5, z: 0 };
+      for (const spec of CONTROL_POINTS_SPEC) {
+        lms[spec.idx] = {
+          x: 0.5 + (spec.u - 0.5) * 0.68,
+          y: 0.16 + spec.v * 1.25,
+          z: 0
+        };
+      }
+      // 填充脸部轮廓椭圆
+      for (let i = 0; i < FACE_OVAL_INDICES.length; i++) {
+        const ang = (i / FACE_OVAL_INDICES.length) * Math.PI * 2 - Math.PI / 2;
+        lms[FACE_OVAL_INDICES[i]] = {
+          x: 0.5 + Math.cos(ang) * 0.28,
+          y: 0.50 + Math.sin(ang) * 0.36,
+          z: 0
+        };
+      }
+      return lms;
+    }
+
+    async function detectPhotoLandmarks() {
+      if (!state.photoCanvas) return;
+      const badge = document.getElementById('landmarkSourceBadge');
+      let lms = null;
+      if (state.faceLandmarker) {
+        try {
+          const res = state.faceLandmarker.detect(state.photoCanvas);
+          if (res && res.faceLandmarks && res.faceLandmarks.length > 0) {
+            lms = res.faceLandmarks[0];
+            badge.textContent = 'MediaPipe 468 点';
+            badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700/70';
+          }
+        } catch (err) {
+          console.warn('照片检测异常:', err);
+        }
+      }
+      if (!lms) {
+        lms = buildFallbackPhotoLandmarks(state.photoW, state.photoH);
+        badge.textContent = '备用几何估测';
+        badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700/70';
+      }
+      state.photoLandmarks = lms;
+      state.photoControlPts = extractPhotoControlPoints(lms, state.photoW, state.photoH);
+      buildPhotoFaceOvalMask();
+    }
+
+    // 上传真实 SL 成品 Skin 样板时，自动先做 0.78× 水平压缩还原比例再提取真实 UV 24 点
+    async function detectTemplateUvLandmarks(imgCanvas) {
+      if (!state.faceLandmarker) return false;
+      try {
+        const cropW = 760, cropH = 660;
+        const off = makeCanvas(cropW, cropH);
+        const octx = off.getContext('2d');
+        octx.fillStyle = '#d8a78c';
+        octx.fillRect(0, 0, cropW, cropH);
+        // 水平 0.78× 压缩还原正常透视比例，避免 MediaPipe 因 SL 柱面展宽产生偏移
+        const drawW = TEX_SIZE * 0.78;
+        const offsetX = (cropW - drawW) * 0.5;
+        octx.drawImage(imgCanvas, 0, 0, TEX_SIZE, 660, offsetX, 0, drawW, 660);
+
+        const res = state.faceLandmarker.detect(off);
+        if (!res || !res.faceLandmarks || res.faceLandmarks.length === 0) return false;
+        const lms = res.faceLandmarks[0];
+        const extracted = extractPhotoControlPoints(lms, cropW, cropH);
+        const newUv = {};
+        for (const spec of CONTROL_POINTS_SPEC) {
+          const p = extracted[spec.id];
+          const u = clamp((p.x - offsetX) / drawW, 0.05, 0.95);
+          const v = clamp(p.y / TEX_SIZE, 0.02, 0.62);
+          newUv[spec.id] = { u, v };
+        }
+        state.targetUvPts = newUv;
+        return true;
+      } catch (err) {
+        console.warn('样板 UV 检测失败:', err);
+        return false;
+      }
+    }
+
+    // 在原照空间生成 36 点真实脸型多边形软遮罩（防下颌两侧白背景穿帮与竖直硬切线）
+    function buildPhotoFaceOvalMask() {
+      const pw = state.photoW, ph = state.photoH;
+      if (!pw || !ph || !state.photoLandmarks) return;
+
+      const maskCanvas = makeCanvas(pw, ph);
+      const ctx = maskCanvas.getContext('2d');
+      ctx.clearRect(0, 0, pw, ph);
+
+      // 计算脸部质心与特征宽度
+      let cx = 0, cy = 0;
+      const poly = [];
+      for (const idx of FACE_OVAL_INDICES) {
+        const p = state.photoLandmarks[idx];
+        const x = p.x * pw, y = p.y * ph;
+        poly.push({ x, y });
+        cx += x; cy += y;
+      }
+      cx /= poly.length;
+      cy /= poly.length;
+
+      let minX = Infinity, maxX = -Infinity;
+      for (const p of poly) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+      }
+      const faceW = Math.max(40, maxX - minX);
+      // 按脸宽比例自适应宽域软羽化半径，同时向内微缩避开头发与背景边缘
+      const blurPx = clamp(faceW * (state.featherPx / 340), 10, 88);
+
+      ctx.save();
+      ctx.filter = `blur(${blurPx.toFixed(1)}px)`;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i];
+        // 下半张脸稍微多内缩一点，阻断下颌外侧白背景穿帮
+        const shrink = p.y > cy ? 0.92 : 0.945;
+        const sx = cx + (p.x - cx) * shrink;
+        const sy = cy + (p.y - cy) * shrink;
+        if (i === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      const imgData = ctx.getImageData(0, 0, pw, ph).data;
+      const maskFloat = new Float32Array(pw * ph);
+      for (let i = 0; i < pw * ph; i++) {
+        // 保留自然高斯衰减曲线（避免陡峭的 S 曲线造成中间色阶硬折）
+        maskFloat[i] = imgData[i * 4 + 3] / 255;
+      }
+      state.photoFaceMaskCanvas = maskCanvas;
+      state.photoFaceMaskData = maskFloat;
+    }
+
+    function samplePhotoFaceMask(x, y) {
+      const pw = state.photoW, ph = state.photoH;
+      const data = state.photoFaceMaskData;
+      if (!data || x < 0 || y < 0 || x >= pw - 1 || y >= ph - 1) return 0;
+      const x0 = Math.floor(x), y0 = Math.floor(y);
+      const fx = x - x0, fy = y - y0;
+      const i00 = y0 * pw + x0;
+      const m0 = data[i00] * (1 - fx) + data[i00 + 1] * fx;
+      const m1 = data[i00 + pw] * (1 - fx) + data[i00 + pw + 1] * fx;
+      return m0 * (1 - fy) + m1 * fy;
+    }
+
+    // 采样原照双颊真实肤色（用于 LAB 同步样板）
+    function samplePhotoSkinColor() {
+      if (!state.photoPixels || !state.photoControlPts) return;
+      const pw = state.photoW, ph = state.photoH;
+      const d = state.photoPixels;
+      const pts = state.photoControlPts;
+      // 取左右苹果肌/脸颊中心
+      const cheekL = {
+        x: pts.eyeLO.x * 0.55 + pts.noseL.x * 0.45,
+        y: pts.eyeLB.y * 0.40 + pts.noseL.y * 0.60
+      };
+      const cheekR = {
+        x: pts.eyeRO.x * 0.55 + pts.noseR.x * 0.45,
+        y: pts.eyeRB.y * 0.40 + pts.noseR.y * 0.60
+      };
+      const foreheadC = {
+        x: pts.noseBridge.x,
+        y: pts.forehead.y * 0.45 + pts.noseBridge.y * 0.55
+      };
+
+      let sumR = 0, sumG = 0, sumB = 0, cnt = 0;
+      const rad = Math.max(4, Math.round(Math.abs(pts.eyeRO.x - pts.eyeLO.x) * 0.055));
+      for (const c of [cheekL, cheekR, foreheadC]) {
+        const cx = Math.round(c.x), cy = Math.round(c.y);
+        for (let dy = -rad; dy <= rad; dy += 2) {
+          for (let dx = -rad; dx <= rad; dx += 2) {
+            const x = clamp(cx + dx, 0, pw - 1);
+            const y = clamp(cy + dy, 0, ph - 1);
+            const idx = (y * pw + x) * 4;
+            sumR += d[idx]; sumG += d[idx + 1]; sumB += d[idx + 2];
+            cnt++;
+          }
+        }
+      }
+      if (cnt > 0) {
+        state.sampledSkinRgb = [Math.round(sumR / cnt), Math.round(sumG / cnt), Math.round(sumB / cnt)];
+        const hex = rgbToHex(...state.sampledSkinRgb);
+        document.getElementById('skinSwatch').style.background = hex;
+        document.getElementById('skinHexLabel').textContent = hex;
+      }
+    }
+
+    // =========================================================================
+    // 5. 逆向映射求解器：相似变换 + 24 点加权 TPS + Local-Global SVD 失真正则化
+    // =========================================================================
+    function fitSimilarityUvToPhoto(pairs) {
+      let sw = 0, mu = 0, mv = 0, mx = 0, my = 0;
+      for (const p of pairs) {
+        const w = p.w || 1;
+        sw += w; mu += w * p.u; mv += w * p.v; mx += w * p.x; my += w * p.y;
+      }
+      mu /= sw; mv /= sw; mx /= sw; my /= sw;
+      let denom = 0, numA = 0, numB = 0;
+      for (const p of pairs) {
+        const w = p.w || 1;
+        const du = p.u - mu, dv = p.v - mv;
+        const dx = p.x - mx, dy = p.y - my;
+        denom += w * (du * du + dv * dv);
+        numA += w * (du * dx + dv * dy);
+        numB += w * (du * dy - dv * dx);
+      }
+      const a = denom > 1e-9 ? numA / denom : 1000;
+      const b = denom > 1e-9 ? numB / denom : 0;
+      return {
+        a, b,
+        tx: mx - (a * mu - b * mv),
+        ty: my - (b * mu + a * mv),
+        scale: Math.hypot(a, b)
+      };
+    }
+
+    function solveLinearSystem(A, b) {
+      const n = b.length;
+      const M = A.map((row, i) => [...row, b[i]]);
+      for (let col = 0; col < n; col++) {
+        let pivot = col;
+        let maxAbs = Math.abs(M[col][col]);
+        for (let r = col + 1; r < n; r++) {
+          const val = Math.abs(M[r][col]);
+          if (val > maxAbs) { maxAbs = val; pivot = r; }
+        }
+        if (maxAbs < 1e-12) continue;
+        if (pivot !== col) {
+          const tmp = M[col]; M[col] = M[pivot]; M[pivot] = tmp;
+        }
+        const diag = M[col][col];
+        for (let j = col; j <= n; j++) M[col][j] /= diag;
+        for (let r = 0; r < n; r++) {
+          if (r === col) continue;
+          const factor = M[r][col];
+          if (Math.abs(factor) < 1e-12) continue;
+          for (let j = col; j <= n; j++) M[r][j] -= factor * M[col][j];
+        }
+      }
+      return M.map(row => row[n]);
+    }
+
+    function fitWeightedTPSResidual(pairs, sim, regLambda) {
+      const n = pairs.length;
+      const dim = n + 3;
+      const K = Array.from({ length: dim }, () => new Array(dim).fill(0));
+      const bx = new Array(dim).fill(0);
+      const by = new Array(dim).fill(0);
+      const kernel = r2 => (r2 > 1e-10 ? r2 * Math.log(r2) : 0);
+
+      for (let i = 0; i < n; i++) {
+        const pi = pairs[i];
+        const rx = pi.x - (sim.a * pi.u - sim.b * pi.v + sim.tx);
+        const ry = pi.y - (sim.b * pi.u + sim.a * pi.v + sim.ty);
+        bx[i] = rx;
+        by[i] = ry;
+        for (let j = 0; j < n; j++) {
+          if (i === j) {
+            K[i][j] = regLambda / Math.max(0.15, pi.w || 1);
+          } else {
+            const du = pi.u - pairs[j].u;
+            const dv = pi.v - pairs[j].v;
+            K[i][j] = kernel(du * du + dv * dv);
+          }
+        }
+        K[i][n] = 1; K[i][n + 1] = pi.u; K[i][n + 2] = pi.v;
+        K[n][i] = 1; K[n + 1][i] = pi.u; K[n + 2][i] = pi.v;
+      }
+
+      const wx = solveLinearSystem(K, bx);
+      const wy = solveLinearSystem(K, by);
+      return (u, v) => {
+        let dx = wx[n] + wx[n + 1] * u + wx[n + 2] * v;
+        let dy = wy[n] + wy[n + 1] * u + wy[n + 2] * v;
+        for (let i = 0; i < n; i++) {
+          const du = u - pairs[i].u;
+          const dv = v - pairs[i].v;
+          const k = kernel(du * du + dv * dv);
+          dx += wx[i] * k;
+          dy += wy[i] * k;
+        }
+        return [dx, dy];
+      };
+    }
+
+    function analyzeJacobian2x2(j00, j01, j10, j11) {
+      const det = j00 * j11 - j01 * j10;
+      const e = (j00 + j11) * 0.5;
+      const f = (j00 - j11) * 0.5;
+      const g = (j10 + j01) * 0.5;
+      const h = (j10 - j01) * 0.5;
+      const q = Math.hypot(e, h);
+      const r = Math.hypot(f, g);
+      const sMax = q + r;
+      const sMin = Math.max(1e-6, Math.abs(q - r));
+      // 极分解最近旋转矩阵 R = [[rc, -rs], [rs, rc]]
+      const ra = j00 + j11;
+      const rb = j10 - j01;
+      const rLen = Math.hypot(ra, rb);
+      const rc = rLen > 1e-8 ? ra / rLen : 1;
+      const rs = rLen > 1e-8 ? rb / rLen : 0;
+      return { det, sMax, sMin, stretch: sMax / sMin, rc, rs };
+    }
+
+    function classifyUvRegion(u, v) {
+      if (v < 0.165) return 'forehead';
+      if (v >= 0.165 && v <= 0.275 && Math.abs(u - 0.5) >= 0.055 && Math.abs(u - 0.5) <= 0.245) return 'eyes';
+      if (v >= 0.205 && v <= 0.355 && Math.abs(u - 0.5) <= 0.095) return 'nose';
+      if (v >= 0.360 && v <= 0.465 && Math.abs(u - 0.5) <= 0.125) return 'mouth';
+      if (v > 0.465) return 'chin';
+      return 'cheeks';
+    }
+
+    function solveConstrainedInverseGrid() {
+      const cols = GRID_COLS, rows = GRID_ROWS;
+      const numV = (cols + 1) * (rows + 1);
+      const duCell = (UV_MAX_U - UV_MIN_U) / cols;
+      const dvCell = (UV_MAX_V - UV_MIN_V) / rows;
+      const idxOf = (c, r) => r * (cols + 1) + c;
+
+      const uvPts = getEffectiveUvPts();
+      const pairs = CONTROL_POINTS_SPEC.map(s => ({
+        id: s.id,
+        group: s.group,
+        u: uvPts[s.id].u,
+        v: uvPts[s.id].v,
+        x: state.photoControlPts[s.id].x,
+        y: state.photoControlPts[s.id].y,
+        w: s.w * ((s.id === 'noseL' || s.id === 'noseR') && state.lockNoseWidth ? 2.2 : 1.0)
+      }));
+
+      // 1) 全局相似变换 + 24 点加权 TPS 光滑初始化
+      const sim = fitSimilarityUvToPhoto(pairs);
+      const regLambda = 0.0004 + (1 - state.lambdaLandmark) * 0.012;
+      const evalTps = fitWeightedTPSResidual(pairs, sim, regLambda);
+
+      const gx = new Float32Array(numV);
+      const gy = new Float32Array(numV);
+      for (let r = 0; r <= rows; r++) {
+        const v = UV_MIN_V + r * dvCell;
+        for (let c = 0; c <= cols; c++) {
+          const u = UV_MIN_U + c * duCell;
+          const [dx, dy] = evalTps(u, v);
+          const id = idxOf(c, r);
+          gx[id] = sim.a * u - sim.b * v + sim.tx + dx;
+          gy[id] = sim.b * u + sim.a * v + sim.ty + dy;
+        }
+      }
+
+      // 2) Local-Global SVD 失真正则化迭代（平衡五官锚定、拉伸惩罚、面积惩罚与网格平滑）
+      const accX = new Float32Array(numV);
+      const accY = new Float32Array(numV);
+      const accW = new Float32Array(numV);
+      const refScale = Math.max(1e-3, sim.scale);
+      const wStretch = state.lambdaStretch;
+      const wArea = state.lambdaArea;
+      const wSmooth = state.lambdaSmooth * 1.4;
+      const wLandmarkBase = state.lambdaLandmark * 8.5;
+
+      for (let iter = 0; iter < 16; iter++) {
+        accX.fill(0); accY.fill(0); accW.fill(0);
+
+        // 单元格 Jacobian 极分解正则项
+        for (let r = 0; r < rows; r++) {
+          const vc = UV_MIN_V + (r + 0.5) * dvCell;
+          for (let c = 0; c < cols; c++) {
+            const uc = UV_MIN_U + (c + 0.5) * duCell;
+            const i00 = idxOf(c, r), i10 = idxOf(c + 1, r);
+            const i01 = idxOf(c, r + 1), i11 = idxOf(c + 1, r + 1);
+
+            const j00 = ((gx[i10] - gx[i00]) + (gx[i11] - gx[i01])) * 0.5 / duCell;
+            const j10 = ((gy[i10] - gy[i00]) + (gy[i11] - gy[i01])) * 0.5 / duCell;
+            const j01 = ((gx[i01] - gx[i00]) + (gx[i11] - gx[i10])) * 0.5 / dvCell;
+            const j11 = ((gy[i01] - gy[i00]) + (gy[i11] - gy[i10])) * 0.5 / dvCell;
+
+            const svd = analyzeJacobian2x2(j00, j01, j10, j11);
+            const localScale = Math.sqrt(Math.max(1e-4, Math.abs(svd.det)));
+            const targetScale = localScale * (1 - wArea) + refScale * wArea;
+            const reg = classifyUvRegion(uc, vc);
+            const isFeature = (reg === 'eyes' || reg === 'nose' || reg === 'mouth');
+            const rigidMul = isFeature ? state.featureRigidity : 1.0;
+
+            // 混合原始 Jacobian 与保形旋转矩阵 R * targetScale
+            const blendR = clamp(wStretch * 0.65 * (isFeature ? 1.15 : 0.85), 0, 0.92);
+            const t00 = j00 * (1 - blendR) + (svd.rc * targetScale) * blendR;
+            const t01 = j01 * (1 - blendR) + (-svd.rs * targetScale) * blendR;
+            const t10 = j10 * (1 - blendR) + (svd.rs * targetScale) * blendR;
+            const t11 = j11 * (1 - blendR) + (svd.rc * targetScale) * blendR;
+
+            const cx = (gx[i00] + gx[i10] + gx[i01] + gx[i11]) * 0.25;
+            const cy = (gy[i00] + gy[i10] + gy[i01] + gy[i11]) * 0.25;
+            const hdu = duCell * 0.5, hdv = dvCell * 0.5;
+            const cw = (0.35 + wStretch * 0.65) * rigidMul;
+
+            const corners = [
+              [i00, -hdu, -hdv], [i10, hdu, -hdv],
+              [i01, -hdu,  hdv], [i11, hdu,  hdv]
+            ];
+            for (const [id, ou, ov] of corners) {
+              accX[id] += (cx + t00 * ou + t01 * ov) * cw;
+              accY[id] += (cy + t10 * ou + t11 * ov) * cw;
+              accW[id] += cw;
+            }
+          }
+        }
+
+        // 相邻网格二阶平滑约束
+        if (wSmooth > 1e-4) {
+          for (let r = 1; r < rows; r++) {
+            for (let c = 1; c < cols; c++) {
+              const id = idxOf(c, r);
+              const avgX = 0.25 * (gx[id - 1] + gx[id + 1] + gx[id - (cols + 1)] + gx[id + (cols + 1)]);
+              const avgY = 0.25 * (gy[id - 1] + gy[id + 1] + gy[id - (cols + 1)] + gy[id + (cols + 1)]);
+              accX[id] += avgX * wSmooth;
+              accY[id] += avgY * wSmooth;
+              accW[id] += wSmooth;
+            }
+          }
+        }
+
+        // 24 个五官控制点双线性锚定约束
+        for (const p of pairs) {
+          const fc = clamp((p.u - UV_MIN_U) / duCell, 0, cols - 1e-4);
+          const fr = clamp((p.v - UV_MIN_V) / dvCell, 0, rows - 1e-4);
+          const c0 = Math.floor(fc), r0 = Math.floor(fr);
+          const tx = fc - c0, ty = fr - r0;
+          const i00 = idxOf(c0, r0), i10 = idxOf(c0 + 1, r0);
+          const i01 = idxOf(c0, r0 + 1), i11 = idxOf(c0 + 1, r0 + 1);
+          const bw = [(1 - tx) * (1 - ty), tx * (1 - ty), (1 - tx) * ty, tx * ty];
+          const ids = [i00, i10, i01, i11];
+
+          const curX = gx[i00] * bw[0] + gx[i10] * bw[1] + gx[i01] * bw[2] + gx[i11] * bw[3];
+          const curY = gy[i00] * bw[0] + gy[i10] * bw[1] + gy[i01] * bw[2] + gy[i11] * bw[3];
+          const errX = p.x - curX;
+          const errY = p.y - curY;
+          const pw = wLandmarkBase * p.w;
+
+          for (let k = 0; k < 4; k++) {
+            const w = pw * bw[k];
+            accX[ids[k]] += (gx[ids[k]] + errX) * w;
+            accY[ids[k]] += (gy[ids[k]] + errY) * w;
+            accW[ids[k]] += w;
+          }
+        }
+
+        // 阻尼更新
+        const damp = 0.65;
+        for (let i = 0; i < numV; i++) {
+          if (accW[i] > 1e-6) {
+            gx[i] = gx[i] * (1 - damp) + (accX[i] / accW[i]) * damp;
+            gy[i] = gy[i] * (1 - damp) + (accY[i] / accW[i]) * damp;
+          }
+        }
+      }
+
+      // 3) 精确锁死 UV 鼻翼宽度（无折叠高斯残差微调，保证左右鼻翼外缘像素级压线）
+      if (state.lockNoseWidth) {
+        const evalGridAt = (u, v) => {
+          const fc = clamp((u - UV_MIN_U) / duCell, 0, cols - 1e-4);
+          const fr = clamp((v - UV_MIN_V) / dvCell, 0, rows - 1e-4);
+          const c0 = Math.floor(fc), r0 = Math.floor(fr);
+          const tx = fc - c0, ty = fr - r0;
+          const i00 = idxOf(c0, r0), i10 = idxOf(c0 + 1, r0);
+          const i01 = idxOf(c0, r0 + 1), i11 = idxOf(c0 + 1, r0 + 1);
+          const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+          return [
+            gx[i00] * w00 + gx[i10] * w10 + gx[i01] * w01 + gx[i11] * w11,
+            gy[i00] * w00 + gy[i10] * w10 + gy[i01] * w01 + gy[i11] * w11
+          ];
+        };
+
+        const noseAnchors = ['noseL', 'noseR', 'noseTip'];
+        for (let pass = 0; pass < 3; pass++) {
+          const deltas = noseAnchors.map(id => {
+            const uv = uvPts[id];
+            const tgt = state.photoControlPts[id];
+            const [curX, curY] = evalGridAt(uv.u, uv.v);
+            return { u: uv.u, v: uv.v, dx: tgt.x - curX, dy: tgt.y - curY, sigma: id === 'noseTip' ? 0.048 : 0.058 };
+          });
+          for (let r = 0; r <= rows; r++) {
+            const v = UV_MIN_V + r * dvCell;
+            for (let c = 0; c <= cols; c++) {
+              const u = UV_MIN_U + c * duCell;
+              const id = idxOf(c, r);
+              let sx = 0, sy = 0;
+              for (const d of deltas) {
+                const dist2 = (u - d.u) * (u - d.u) + (v - d.v) * (v - d.v);
+                const g = Math.exp(-dist2 / (2 * d.sigma * d.sigma));
+                sx += d.dx * g;
+                sy += d.dy * g;
+              }
+              gx[id] += sx * 0.72;
+              gy[id] += sy * 0.72;
+            }
+          }
+        }
+      }
+
+      state.gridX = gx;
+      state.gridY = gy;
+
+      // 4) 计算逐单元格 Jacobian SVD 失真指标与六大区域报告
+      const cellMetrics = new Array(rows * cols);
+      const refArea = Math.max(1e-6, (refScale / TEX_SIZE) * (refScale / TEX_SIZE));
+      const duPx = duCell * TEX_SIZE;
+      const dvPx = dvCell * TEX_SIZE;
+
+      let sumStretch = 0, sumArea = 0, sumSmooth = 0, cellCnt = 0, folds = 0;
+      const regSum = { forehead: 0, eyes: 0, nose: 0, cheeks: 0, mouth: 0, chin: 0 };
+      const regCnt = { forehead: 0, eyes: 0, nose: 0, cheeks: 0, mouth: 0, chin: 0 };
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const i00 = idxOf(c, r), i10 = idxOf(c + 1, r);
+          const i01 = idxOf(c, r + 1), i11 = idxOf(c + 1, r + 1);
+          // 像素级 Jacobian（photo-px per UV-px）
+          const j00 = ((gx[i10] - gx[i00]) + (gx[i11] - gx[i01])) * 0.5 / duPx;
+          const j10 = ((gy[i10] - gy[i00]) + (gy[i11] - gy[i01])) * 0.5 / duPx;
+          const j01 = ((gx[i01] - gx[i00]) + (gx[i11] - gx[i10])) * 0.5 / dvPx;
+          const j11 = ((gy[i01] - gy[i00]) + (gy[i11] - gy[i10])) * 0.5 / dvPx;
+          const svd = analyzeJacobian2x2(j00, j01, j10, j11);
+          const relArea = Math.abs(svd.det) / refArea;
+          cellMetrics[r * cols + c] = {
+            j00, j01, j10, j11,
+            stretch: svd.stretch,
+            area: relArea,
+            smooth: 0,
+            det: svd.det
+          };
+        }
+      }
+
+      for (let r = 0; r < rows; r++) {
+        const vc = UV_MIN_V + (r + 0.5) * dvCell;
+        for (let c = 0; c < cols; c++) {
+          const uc = UV_MIN_U + (c + 0.5) * duCell;
+          const cm = cellMetrics[r * cols + c];
+          let sm = 0, nbCnt = 0;
+          if (c > 0) {
+            const nb = cellMetrics[r * cols + c - 1];
+            sm += Math.hypot(cm.j00 - nb.j00, cm.j01 - nb.j01, cm.j10 - nb.j10, cm.j11 - nb.j11);
+            nbCnt++;
+          }
+          if (r > 0) {
+            const nb = cellMetrics[(r - 1) * cols + c];
+            sm += Math.hypot(cm.j00 - nb.j00, cm.j01 - nb.j01, cm.j10 - nb.j10, cm.j11 - nb.j11);
+            nbCnt++;
+          }
+          cm.smooth = nbCnt > 0 ? (sm / nbCnt) / Math.max(1e-3, refScale / TEX_SIZE) : 0;
+
+          if (uc >= 0.16 && uc <= 0.84 && vc >= 0.04 && vc <= 0.55) {
+            sumStretch += cm.stretch;
+            sumArea += cm.area;
+            sumSmooth += cm.smooth;
+            cellCnt++;
+            if (cm.det <= 0) folds++;
+            const reg = classifyUvRegion(uc, vc);
+            regSum[reg] += cm.stretch;
+            regCnt[reg]++;
+          }
+        }
+      }
+
+      state.cellMetrics = cellMetrics;
+      const regions = {};
+      const conflicts = [];
+      for (const k of Object.keys(regSum)) {
+        regions[k] = regCnt[k] > 0 ? regSum[k] / regCnt[k] : 1;
+      }
+      if (folds > 0) conflicts.push(`检测到 ${folds} 处逆向网格折叠 (det J ≤ 0)，建议调高 λ_s / λ_r 或检查鼻翼/控制点是否交叉。`);
+      if (regions.nose > 1.45) conflicts.push(`鼻部拉伸比偏高 (${regions.nose.toFixed(2)})，原照鼻翼与目标 UV 比例差异较大，可用「目标 UV 鼻翼宽度微调」协调。`);
+      if (regions.cheeks > 1.55) conflicts.push(`脸颊横向拉伸比偏高 (${regions.cheeks.toFixed(2)})，可适当提高 λ_s 各向异性拉伸惩罚。`);
+
+      state.globalMetrics = {
+        stretch: cellCnt > 0 ? sumStretch / cellCnt : 1,
+        area: cellCnt > 0 ? sumArea / cellCnt : 1,
+        smooth: cellCnt > 0 ? sumSmooth / cellCnt : 0,
+        folds,
+        regions,
+        conflicts
+      };
+      updateDistortionReportUI(uvPts);
+    }
+
+    function updateDistortionReportUI(uvPts) {
+      const m = state.globalMetrics;
+      document.getElementById('metricStretch').textContent = m.stretch.toFixed(2);
+      document.getElementById('metricArea').textContent = m.area.toFixed(2);
+      document.getElementById('metricSmooth').textContent = m.smooth.toFixed(2);
+
+      const foldEl = document.getElementById('foldCountBadge');
+      foldEl.textContent = `折叠: ${m.folds}`;
+      foldEl.className = m.folds > 0
+        ? 'text-[10px] px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-700/80 font-mono'
+        : 'text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800/70 font-mono';
+
+      const setReg = (id, val) => {
+        const el = document.getElementById(id);
+        el.textContent = val.toFixed(2);
+        el.className = val > 1.45 ? 'text-rose-300' : (val > 1.25 ? 'text-amber-300' : 'text-emerald-300');
+      };
+      setReg('regForehead', m.regions.forehead);
+      setReg('regEyes', m.regions.eyes);
+      setReg('regNose', m.regions.nose);
+      setReg('regCheeks', m.regions.cheeks);
+      setReg('regMouth', m.regions.mouth);
+      setReg('regChin', m.regions.chin);
+
+      const uvNosePx = Math.round((uvPts.noseR.u - uvPts.noseL.u) * TEX_SIZE);
+      document.getElementById('noseWidthInfo').textContent = `UV ${uvNosePx}px`;
+
+      const warnBox = document.getElementById('conflictWarningBox');
+      if (m.conflicts.length > 0) {
+        warnBox.textContent = m.conflicts.join(' ');
+        warnBox.classList.remove('hidden');
+      } else {
+        warnBox.classList.add('hidden');
+      }
+    }
+
+    // =========================================================================
+    // 6. 高质量纹理重采样核：Catmull-Rom Bicubic / Lanczos-3 / Anisotropic EWA
+    // =========================================================================
+    function catmullRomWeight(t) {
+      const a = Math.abs(t);
+      if (a < 1) return 1.5 * a * a * a - 2.5 * a * a + 1;
+      if (a < 2) return -0.5 * a * a * a + 2.5 * a * a - 4 * a + 2;
+      return 0;
+    }
+
+    function sampleBicubic(srcPix, pw, ph, sx, sy, outRgb) {
+      const ix = Math.floor(sx), iy = Math.floor(sy);
+      const fx = sx - ix, fy = sy - iy;
+      const wx0 = catmullRomWeight(-1 - fx), wx1 = catmullRomWeight(-fx), wx2 = catmullRomWeight(1 - fx), wx3 = catmullRomWeight(2 - fx);
+      const wy0 = catmullRomWeight(-1 - fy), wy1 = catmullRomWeight(-fy), wy2 = catmullRomWeight(1 - fy), wy3 = catmullRomWeight(2 - fy);
+      const wx = [wx0, wx1, wx2, wx3];
+      const wy = [wy0, wy1, wy2, wy3];
+
+      let r = 0, g = 0, b = 0, wSum = 0;
+      for (let m = 0; m < 4; m++) {
+        const y = clamp(iy + m - 1, 0, ph - 1);
+        const rowOff = y * pw;
+        const ym = wy[m];
+        for (let n = 0; n < 4; n++) {
+          const x = clamp(ix + n - 1, 0, pw - 1);
+          const w = ym * wx[n];
+          const o = (rowOff + x) * 4;
+          r += srcPix[o] * w;
+          g += srcPix[o + 1] * w;
+          b += srcPix[o + 2] * w;
+          wSum += w;
+        }
+      }
+      const inv = wSum > 1e-6 ? 1 / wSum : 1;
+      outRgb[0] = clamp(r * inv, 0, 255);
+      outRgb[1] = clamp(g * inv, 0, 255);
+      outRgb[2] = clamp(b * inv, 0, 255);
+    }
+
+    function lanczos3Weight(x) {
+      const ax = Math.abs(x);
+      if (ax < 1e-6) return 1;
+      if (ax >= 3) return 0;
+      const px = Math.PI * ax;
+      const px3 = px / 3;
+      return (Math.sin(px) / px) * (Math.sin(px3) / px3);
+    }
+
+    function sampleLanczos3(srcPix, pw, ph, sx, sy, outRgb) {
+      const ix = Math.floor(sx), iy = Math.floor(sy);
+      const fx = sx - ix, fy = sy - iy;
+      const wx = [
+        lanczos3Weight(-2 - fx), lanczos3Weight(-1 - fx), lanczos3Weight(-fx),
+        lanczos3Weight(1 - fx),  lanczos3Weight(2 - fx),  lanczos3Weight(3 - fx)
+      ];
+      const wy = [
+        lanczos3Weight(-2 - fy), lanczos3Weight(-1 - fy), lanczos3Weight(-fy),
+        lanczos3Weight(1 - fy),  lanczos3Weight(2 - fy),  lanczos3Weight(3 - fy)
+      ];
+
+      let r = 0, g = 0, b = 0, wSum = 0;
+      for (let m = 0; m < 6; m++) {
+        const y = clamp(iy + m - 2, 0, ph - 1);
+        const rowOff = y * pw;
+        const ym = wy[m];
+        for (let n = 0; n < 6; n++) {
+          const x = clamp(ix + n - 2, 0, pw - 1);
+          const w = ym * wx[n];
+          const o = (rowOff + x) * 4;
+          r += srcPix[o] * w;
+          g += srcPix[o + 1] * w;
+          b += srcPix[o + 2] * w;
+          wSum += w;
+        }
+      }
+      const inv = wSum > 1e-6 ? 1 / wSum : 1;
+      outRgb[0] = clamp(r * inv, 0, 255);
+      outRgb[1] = clamp(g * inv, 0, 255);
+      outRgb[2] = clamp(b * inv, 0, 255);
+    }
+
+    function sampleBilinearQuick(srcPix, pw, ph, sx, sy) {
+      const x = clamp(sx, 0, pw - 1.001);
+      const y = clamp(sy, 0, ph - 1.001);
+      const x0 = Math.floor(x), y0 = Math.floor(y);
+      const fx = x - x0, fy = y - y0;
+      const o00 = (y0 * pw + x0) * 4;
+      const o10 = o00 + 4;
+      const o01 = o00 + pw * 4;
+      const o11 = o01 + 4;
+      const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+      return [
+        srcPix[o00] * w00 + srcPix[o10] * w10 + srcPix[o01] * w01 + srcPix[o11] * w11,
+        srcPix[o00 + 1] * w00 + srcPix[o10 + 1] * w10 + srcPix[o01 + 1] * w01 + srcPix[o11 + 1] * w11,
+        srcPix[o00 + 2] * w00 + srcPix[o10 + 2] * w10 + srcPix[o01 + 2] * w01 + srcPix[o11 + 2] * w11
+      ];
+    }
+
+    // 沿 Jacobian 主轴方向进行椭圆高斯加权各向异性采样（防止非均匀压缩导致的锯齿或发糊）
+    function sampleAnisotropic(srcPix, pw, ph, sx, sy, j00, j01, j10, j11, outRgb) {
+      const lenU = Math.hypot(j00, j10);
+      const lenV = Math.hypot(j01, j11);
+      let ax, ay, majorLen;
+      if (lenU >= lenV) {
+        ax = j00; ay = j10; majorLen = lenU;
+      } else {
+        ax = j01; ay = j11; majorLen = lenV;
+      }
+      if (majorLen < 1.15) {
+        sampleBicubic(srcPix, pw, ph, sx, sy, outRgb);
+        return;
+      }
+      const taps = clamp(Math.ceil(majorLen * 1.5), 3, 7);
+      const stepX = ax / taps;
+      const stepY = ay / taps;
+      const half = (taps - 1) * 0.5;
+      let r = 0, g = 0, b = 0, wSum = 0;
+      for (let i = 0; i < taps; i++) {
+        const d = i - half;
+        const t = half > 0 ? d / half : 0;
+        const w = Math.exp(-2.0 * t * t);
+        const rgb = sampleBilinearQuick(srcPix, pw, ph, sx + stepX * d, sy + stepY * d);
+        r += rgb[0] * w;
+        g += rgb[1] * w;
+        b += rgb[2] * w;
+        wSum += w;
+      }
+      const inv = 1 / wSum;
+      outRgb[0] = clamp(r * inv, 0, 255);
+      outRgb[1] = clamp(g * inv, 0, 255);
+      outRgb[2] = clamp(b * inv, 0, 255);
+    }
+
+    // =========================================================================
+    // 7. 逆向 UV 烘焙、边界肤色泊松弥合、双频无缝融合与 Padding 扩边
+    // =========================================================================
+
+    // 两阶段无缝皮肤过渡：
+    // 阶段 A：在 128×128 网格上沿脸部外缘采样真实局部色差 (face - base) 并泊松扩散至周围样板，消除局部明暗/冷暖断层
+    // 阶段 B：高低频分离（低频肤色宽域融合 + 高频毛孔自然过渡），保证五官与毛孔 100% 清晰无重影
+    function harmonizeAndMultiBandBlend(outImg, baseImg, faceRgbBuf, uvMask, yStart, yEnd) {
+      const strength = clamp(state.seamlessBlend, 0, 1);
+      const outD = outImg.data;
+      const baseD = baseImg.data;
+      const N = TEX_SIZE * TEX_SIZE;
+
+      // 1) 构建边界色差泊松扩散场 (128×128)
+      const GW = 128, GH = 128;
+      const scale = TEX_SIZE / GW;
+      const sumR = new Float32Array(GW * GH);
+      const sumG = new Float32Array(GW * GH);
+      const sumB = new Float32Array(GW * GH);
+      const sumW = new Float32Array(GW * GH);
+
+      for (let py = yStart; py < yEnd; py += 2) {
+        const gy = Math.min(GH - 1, py >> 3);
+        const rowOff = py * TEX_SIZE;
+        for (let px = 0; px < TEX_SIZE; px += 2) {
+          const p = rowOff + px;
+          const a = uvMask[p];
+          // 仅在脸部过渡环带采样真实色差，避免五官（眼/眉/唇）色差干扰周围皮肤
+          if (a > 0.22 && a < 0.94 && !isHeadProtectedPixel(px, py)) {
+            const o4 = p * 4;
+            const gIdx = gy * GW + (px >> 3);
+            const w = Math.sin(a * Math.PI); // 中段过渡环权重最高
+            sumR[gIdx] += (faceRgbBuf[o4]     - baseD[o4])     * w;
+            sumG[gIdx] += (faceRgbBuf[o4 + 1] - baseD[o4 + 1]) * w;
+            sumB[gIdx] += (faceRgbBuf[o4 + 2] - baseD[o4 + 2]) * w;
+            sumW[gIdx] += w;
+          }
+        }
+      }
+
+      const dR = new Float32Array(GW * GH);
+      const dG = new Float32Array(GW * GH);
+      const dB = new Float32Array(GW * GH);
+      const fixed = new Uint8Array(GW * GH);
+      for (let i = 0; i < GW * GH; i++) {
+        if (sumW[i] > 0.25) {
+          dR[i] = clamp(sumR[i] / sumW[i], -65, 65);
+          dG[i] = clamp(sumG[i] / sumW[i], -65, 65);
+          dB[i] = clamp(sumB[i] / sumW[i], -65, 65);
+          fixed[i] = 1;
+        }
+      }
+
+      // 45 轮 Jacobi 泊松扩散（带极轻微远距衰减，让太阳穴/额顶/下颌近处 100% 贴合，远处耳朵/颈部自然回归样板）
+      const tmpR = new Float32Array(GW * GH);
+      const tmpG = new Float32Array(GW * GH);
+      const tmpB = new Float32Array(GW * GH);
+      const decay = 0.992;
+      for (let it = 0; it < 45; it++) {
+        for (let y = 1; y < GH - 1; y++) {
+          const row = y * GW;
+          for (let x = 1; x < GW - 1; x++) {
+            const idx = row + x;
+            if (fixed[idx]) {
+              tmpR[idx] = dR[idx];
+              tmpG[idx] = dG[idx];
+              tmpB[idx] = dB[idx];
+            } else {
+              tmpR[idx] = 0.25 * (dR[idx - 1] + dR[idx + 1] + dR[idx - GW] + dR[idx + GW]) * decay;
+              tmpG[idx] = 0.25 * (dG[idx - 1] + dG[idx + 1] + dG[idx - GW] + dG[idx + GW]) * decay;
+              tmpB[idx] = 0.25 * (dB[idx - 1] + dB[idx + 1] + dB[idx - GW] + dB[idx + GW]) * decay;
+            }
+          }
+        }
+        dR.set(tmpR); dG.set(tmpG); dB.set(tmpB);
+      }
+
+      // 2) 生成经边界色差弥合后的基底画布 (harmBase) 与完整正脸合成画布 (fullFace)
+      const harmBaseCanvas = makeCanvas(TEX_SIZE, TEX_SIZE);
+      const harmBaseCtx = harmBaseCanvas.getContext('2d');
+      const harmBaseImg = new ImageData(new Uint8ClampedArray(baseD), TEX_SIZE, TEX_SIZE);
+      const hbD = harmBaseImg.data;
+
+      const faceCompCanvas = makeCanvas(TEX_SIZE, TEX_SIZE);
+      const faceCompCtx = faceCompCanvas.getContext('2d');
+      const faceCompImg = new ImageData(new Uint8ClampedArray(baseD), TEX_SIZE, TEX_SIZE);
+      const fcD = faceCompImg.data;
+
+      const maskCanvas = makeCanvas(TEX_SIZE, TEX_SIZE);
+      const maskCtx = maskCanvas.getContext('2d');
+      const maskImg = maskCtx.createImageData(TEX_SIZE, TEX_SIZE);
+      const mD = maskImg.data;
+
+      const sampleDiff = (arr, gx, gy) => {
+        const x0 = Math.min(GW - 2, Math.max(0, Math.floor(gx)));
+        const y0 = Math.min(GH - 2, Math.max(0, Math.floor(gy)));
+        const fx = gx - x0, fy = gy - y0;
+        const i00 = y0 * GW + x0;
+        const v0 = arr[i00] * (1 - fx) + arr[i00 + 1] * fx;
+        const v1 = arr[i00 + GW] * (1 - fx) + arr[i00 + GW + 1] * fx;
+        return v0 * (1 - fy) + v1 * fy;
+      };
+
+      for (let py = 0; py < TEX_SIZE; py++) {
+        const gy = (py + 0.5) / scale - 0.5;
+        // 下半区（耳朵与颈部下方）平滑减弱局部扩散，保持样板固有明暗
+        const yAtten = py < 660 ? 1.0 : clamp((820 - py) / 160, 0, 1);
+        const rowOff = py * TEX_SIZE;
+        for (let px = 0; px < TEX_SIZE; px++) {
+          const p = rowOff + px;
+          const o4 = p * 4;
+          const a = uvMask[p];
+
+          if (isHeadProtectedPixel(px, py)) {
+            fcD[o4] = hbD[o4]; fcD[o4 + 1] = hbD[o4 + 1]; fcD[o4 + 2] = hbD[o4 + 2];
+            mD[o4 + 3] = 0;
+            continue;
+          }
+
+          const gx = (px + 0.5) / scale - 0.5;
+          const k = strength * yAtten;
+          const hr = clamp(baseD[o4]     + sampleDiff(dR, gx, gy) * k, 0, 255);
+          const hg = clamp(baseD[o4 + 1] + sampleDiff(dG, gx, gy) * k, 0, 255);
+          const hb = clamp(baseD[o4 + 2] + sampleDiff(dB, gx, gy) * k, 0, 255);
+          hbD[o4] = hr; hbD[o4 + 1] = hg; hbD[o4 + 2] = hb;
+
+          if (a > 0.002) {
+            fcD[o4]     = hr * (1 - a) + faceRgbBuf[o4]     * a;
+            fcD[o4 + 1] = hg * (1 - a) + faceRgbBuf[o4 + 1] * a;
+            fcD[o4 + 2] = hb * (1 - a) + faceRgbBuf[o4 + 2] * a;
+          } else {
+            fcD[o4] = hr; fcD[o4 + 1] = hg; fcD[o4 + 2] = hb;
+          }
+          mD[o4] = 255; mD[o4 + 1] = 255; mD[o4 + 2] = 255;
+          mD[o4 + 3] = Math.round(a * 255);
+        }
+      }
+
+      harmBaseCtx.putImageData(harmBaseImg, 0, 0);
+      faceCompCtx.putImageData(faceCompImg, 0, 0);
+      maskCtx.putImageData(maskImg, 0, 0);
+
+      // 3) GPU 加速双频分离（在 256×256 上提取低频肤色层与宽域低频遮罩，回采至 1024×1024）
+      const LOW_SZ = 256;
+      const blurRad = (6 + (state.featherPx / 90) * 10) * strength; // 对应 1024 空间约 24~64px 宽域低频
+      const makeLow = srcCanvas => {
+        const low = makeCanvas(LOW_SZ, LOW_SZ);
+        const lctx = low.getContext('2d');
+        lctx.imageSmoothingEnabled = true;
+        lctx.imageSmoothingQuality = 'high';
+        lctx.filter = `blur(${blurRad.toFixed(1)}px)`;
+        lctx.drawImage(srcCanvas, 0, 0, LOW_SZ, LOW_SZ);
+        const up = makeCanvas(TEX_SIZE, TEX_SIZE);
+        const uctx = up.getContext('2d');
+        uctx.imageSmoothingEnabled = true;
+        uctx.imageSmoothingQuality = 'high';
+        uctx.drawImage(low, 0, 0, TEX_SIZE, TEX_SIZE);
+        return uctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE).data;
+      };
+
+      const lowBaseD = makeLow(harmBaseCanvas);
+      const lowFaceD = makeLow(faceCompCanvas);
+      const lowMaskD = makeLow(maskCanvas);
+
+      // 4) 双频重组：低频色温/明暗按宽域 lowAlpha 平滑过渡，高频毛孔按原 uvMask 过渡（核心区 100% 无损）
+      for (let py = 0; py < TEX_SIZE; py++) {
+        const rowOff = py * TEX_SIZE;
+        for (let px = 0; px < TEX_SIZE; px++) {
+          const p = rowOff + px;
+          const o4 = p * 4;
+          if (isHeadProtectedPixel(px, py)) {
+            outD[o4] = baseD[o4]; outD[o4 + 1] = baseD[o4 + 1]; outD[o4 + 2] = baseD[o4 + 2];
+            continue;
+          }
+          const aHigh = uvMask[p];
+          const aLow = (lowMaskD[o4 + 3] / 255) * strength + aHigh * (1 - strength);
+
+          // 低频平滑混合
+          const lr = lowBaseD[o4]     * (1 - aLow) + lowFaceD[o4]     * aLow;
+          const lg = lowBaseD[o4 + 1] * (1 - aLow) + lowFaceD[o4 + 1] * aLow;
+          const lb = lowBaseD[o4 + 2] * (1 - aLow) + lowFaceD[o4 + 2] * aLow;
+
+          // 高频细节提取与混合（保持五官与毛孔 100% 锐利，过渡带无双影）
+          const hrBase = hbD[o4]     - lowBaseD[o4];
+          const hgBase = hbD[o4 + 1] - lowBaseD[o4 + 1];
+          const hbBase = hbD[o4 + 2] - lowBaseD[o4 + 2];
+
+          const hrFace = fcD[o4]     - lowFaceD[o4];
+          const hgFace = fcD[o4 + 1] - lowFaceD[o4 + 1];
+          const hbFace = fcD[o4 + 2] - lowFaceD[o4 + 2];
+
+          outD[o4]     = clamp(lr + hrBase * (1 - aHigh) + hrFace * aHigh, 0, 255);
+          outD[o4 + 1] = clamp(lg + hgBase * (1 - aHigh) + hgFace * aHigh, 0, 255);
+          outD[o4 + 2] = clamp(lb + hbBase * (1 - aHigh) + hbFace * aHigh, 0, 255);
+        }
+      }
+    }
+
+    function bakeAllTextures() {
+      // 未上传照片时，展示干净的 SL 样板贴图（无示例照片）
+      if (!state.photoPixels || !state.photoLandmarks) {
+        for (const slot of ['head', 'upper', 'lower']) {
+          const src = (slot === 'head' && state.customHeadTemplate) ? state.customHeadTemplate : state.baseTemplates[slot];
+          const ctx = state.finalTextures[slot].getContext('2d');
+          ctx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+          ctx.drawImage(src, 0, 0, TEX_SIZE, TEX_SIZE);
+        }
+        renderPhotoSpaceCanvas();
+        renderMiddleUvPanel();
+        updateThreeHeadTexture();
+        return;
+      }
+
+      samplePhotoSkinColor();
+      solveConstrainedInverseGrid();
+
+      // 1) 同步 Upper / Lower 样板
+      for (const slot of ['upper', 'lower']) {
+        const synced = syncTemplateCanvasToSkin(state.baseTemplates[slot], state.sampledSkinRgb, false);
+        const ctx = state.finalTextures[slot].getContext('2d');
+        ctx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+        ctx.drawImage(synced, 0, 0);
+      }
+
+      // 2) 同步 Head 基底样板
+      const headBaseSrc = state.customHeadTemplate || state.baseTemplates.head;
+      const syncedHeadBase = syncTemplateCanvasToSkin(headBaseSrc, state.sampledSkinRgb, true);
+      const baseImg = syncedHeadBase.getContext('2d').getImageData(0, 0, TEX_SIZE, TEX_SIZE);
+      const outImg = new ImageData(new Uint8ClampedArray(baseImg.data), TEX_SIZE, TEX_SIZE);
+      const outD = outImg.data;
+      const baseD = baseImg.data;
+
+      // 同步准备“未变形刚性对齐原照”用于前后对比
+      const cmpCtx = state.rigidCompareCanvas.getContext('2d');
+      cmpCtx.drawImage(syncedHeadBase, 0, 0);
+      const cmpImg = cmpCtx.getImageData(0, 0, TEX_SIZE, TEX_SIZE);
+      const cmpD = cmpImg.data;
+
+      const uvPts = getEffectiveUvPts();
+      const simPairs = CONTROL_POINTS_SPEC.map(s => ({
+        u: uvPts[s.id].u, v: uvPts[s.id].v,
+        x: state.photoControlPts[s.id].x, y: state.photoControlPts[s.id].y,
+        w: s.w
+      }));
+      const sim = fitSimilarityUvToPhoto(simPairs);
+
+      // 3) 逆向映射：遍历目标 UV 像素 -> 反查原照浮点坐标 -> 自适应重采样
+      const cols = GRID_COLS, rows = GRID_ROWS;
+      const duCell = (UV_MAX_U - UV_MIN_U) / cols;
+      const dvCell = (UV_MAX_V - UV_MIN_V) / rows;
+      const idxOf = (c, r) => r * (cols + 1) + c;
+      const gx = state.gridX, gy = state.gridY;
+      const pw = state.photoW, ph = state.photoH;
+      const srcPix = state.photoPixels;
+      const uvMask = state.independentUvMaskData;
+      uvMask.fill(0);
+
+      const yStart = Math.floor(UV_MIN_V * TEX_SIZE);
+      const yEnd = Math.min(Math.ceil(UV_MAX_V * TEX_SIZE), 648);
+      const xStart = Math.floor(UV_MIN_U * TEX_SIZE);
+      const xEnd = Math.ceil(UV_MAX_U * TEX_SIZE);
+
+      const faceRgbBuf = new Uint8ClampedArray(baseD);
+      const sampledRgb = [0, 0, 0];
+      const cmpRgb = [0, 0, 0];
+
+      // 预计算双眼裂中心（用于 SL 独立眼球眼裂压暗）
+      const eyeLUV = { u: (uvPts.eyeLO.u + uvPts.eyeLI.u) * 0.5, v: (uvPts.eyeLT.v + uvPts.eyeLB.v) * 0.5, rx: Math.abs(uvPts.eyeLI.u - uvPts.eyeLO.u) * 0.44, ry: Math.max(0.011, Math.abs(uvPts.eyeLB.v - uvPts.eyeLT.v) * 0.48) };
+      const eyeRUV = { u: (uvPts.eyeRO.u + uvPts.eyeRI.u) * 0.5, v: (uvPts.eyeRT.v + uvPts.eyeRB.v) * 0.5, rx: Math.abs(uvPts.eyeRO.u - uvPts.eyeRI.u) * 0.44, ry: Math.max(0.011, Math.abs(uvPts.eyeRB.v - uvPts.eyeRT.v) * 0.48) };
+
+      for (let py = yStart; py < yEnd; py++) {
+        const v = (py + 0.5) / TEX_SIZE;
+        const fr = clamp((v - UV_MIN_V) / dvCell, 0, rows - 1e-4);
+        const r0 = Math.floor(fr);
+        const ty = fr - r0;
+
+        // 顶部与颈部 UV 岛安全边界平滑衰减
+        const vSafe = (v < 0.03 ? (v - 0.01) / 0.02 : 1) * (v > 0.54 ? clamp((0.61 - v) / 0.07, 0, 1) : 1);
+
+        for (let px = xStart; px < xEnd; px++) {
+          if (isHeadProtectedPixel(px, py)) continue;
+          const u = (px + 0.5) / TEX_SIZE;
+          const fc = clamp((u - UV_MIN_U) / duCell, 0, cols - 1e-4);
+          const c0 = Math.floor(fc);
+          const tx = fc - c0;
+
+          const i00 = idxOf(c0, r0), i10 = idxOf(c0 + 1, r0);
+          const i01 = idxOf(c0, r0 + 1), i11 = idxOf(c0 + 1, r0 + 1);
+          const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+
+          const sx = gx[i00] * w00 + gx[i10] * w10 + gx[i01] * w01 + gx[i11] * w11;
+          const sy = gy[i00] * w00 + gy[i10] * w10 + gy[i01] * w01 + gy[i11] * w11;
+
+          // 独立 UV Mask = 原照 36 点真实脸型软遮罩 × UV 岛安全边界
+          const alpha = samplePhotoFaceMask(sx, sy) * vSafe;
+          const pIdx = py * TEX_SIZE + px;
+          uvMask[pIdx] = alpha;
+
+          if (alpha > 0.002) {
+            const cm = state.cellMetrics[r0 * cols + c0];
+            if (state.samplerMode === 'bicubic') {
+              sampleBicubic(srcPix, pw, ph, sx, sy, sampledRgb);
+            } else if (state.samplerMode === 'lanczos') {
+              sampleLanczos3(srcPix, pw, ph, sx, sy, sampledRgb);
+            } else if (state.samplerMode === 'aniso') {
+              sampleAnisotropic(srcPix, pw, ph, sx, sy, cm.j00, cm.j01, cm.j10, cm.j11, sampledRgb);
+            } else {
+              // Auto 模式：根据 Jacobian 奇异值与局部拉伸比自动分派最优采样核
+              if (cm.stretch > 1.28 || cm.area > 1.35) {
+                sampleAnisotropic(srcPix, pw, ph, sx, sy, cm.j00, cm.j01, cm.j10, cm.j11, sampledRgb);
+              } else if (cm.area < 0.88) {
+                sampleLanczos3(srcPix, pw, ph, sx, sy, sampledRgb);
+              } else {
+                sampleBicubic(srcPix, pw, ph, sx, sy, sampledRgb);
+              }
+            }
+
+            // 可选：SL 独立眼球眼裂压暗
+            if (state.darkenEyeSlit) {
+              const dL = Math.hypot((u - eyeLUV.u) / eyeLUV.rx, (v - eyeLUV.v) / eyeLUV.ry);
+              const dR = Math.hypot((u - eyeRUV.u) / eyeRUV.rx, (v - eyeRUV.v) / eyeRUV.ry);
+              const dMin = Math.min(dL, dR);
+              if (dMin < 1.0) {
+                const dark = 0.25 + 0.75 * Math.pow(dMin, 1.8);
+                sampledRgb[0] *= dark;
+                sampledRgb[1] *= dark;
+                sampledRgb[2] *= dark;
+              }
+            }
+
+            const o4 = pIdx * 4;
+            faceRgbBuf[o4]     = sampledRgb[0];
+            faceRgbBuf[o4 + 1] = sampledRgb[1];
+            faceRgbBuf[o4 + 2] = sampledRgb[2];
+            outD[o4]     = baseD[o4]     * (1 - alpha) + sampledRgb[0] * alpha;
+            outD[o4 + 1] = baseD[o4 + 1] * (1 - alpha) + sampledRgb[1] * alpha;
+            outD[o4 + 2] = baseD[o4 + 2] * (1 - alpha) + sampledRgb[2] * alpha;
+          }
+
+          // 同步渲染未变形刚性对比图
+          const rx = sim.a * u - sim.b * v + sim.tx;
+          const ry = sim.b * u + sim.a * v + sim.ty;
+          const rAlpha = samplePhotoFaceMask(rx, ry) * vSafe;
+          if (rAlpha > 0.002) {
+            sampleBicubic(srcPix, pw, ph, rx, ry, cmpRgb);
+            const o4 = pIdx * 4;
+            cmpD[o4]     = baseD[o4]     * (1 - rAlpha) + cmpRgb[0] * rAlpha;
+            cmpD[o4 + 1] = baseD[o4 + 1] * (1 - rAlpha) + cmpRgb[1] * rAlpha;
+            cmpD[o4 + 2] = baseD[o4 + 2] * (1 - rAlpha) + cmpRgb[2] * rAlpha;
+          }
+        }
+      }
+
+      // 3.5) 边界肤色泊松弥合 + 双频多带无缝融合（彻底消除脸颊/额头/下颌过渡断层）
+      if (state.seamlessBlend > 0.01) {
+        harmonizeAndMultiBandBlend(outImg, baseImg, faceRgbBuf, uvMask, yStart, yEnd);
+      }
+
+      // 4) UV 岛屿边界外扩 Padding（防止 3D 接缝处 Mipmap 采样出现黑边或色断层）
+      if (state.paddingPx > 0) {
+        applyUvIslandPadding(outD, uvMask, state.paddingPx, yStart, yEnd);
+      }
+
+      state.finalTextures.head.getContext('2d').putImageData(outImg, 0, 0);
+      cmpCtx.putImageData(cmpImg, 0, 0);
+
+      renderPhotoSpaceCanvas();
+      renderMiddleUvPanel();
+      updateThreeHeadTexture();
+    }
+
+    function applyUvIslandPadding(rgba, mask, padPx, yStart, yEnd) {
+      const steps = Math.min(16, Math.max(0, Math.round(padPx)));
+      if (steps <= 0) return;
+      const curMask = new Float32Array(mask);
+      const nextMask = new Float32Array(mask);
+      for (let s = 0; s < steps; s++) {
+        for (let y = Math.max(1, yStart); y < Math.min(TEX_SIZE - 1, yEnd); y++) {
+          for (let x = 1; x < TEX_SIZE - 1; x++) {
+            const p = y * TEX_SIZE + x;
+            if (curMask[p] > 0.05 || isHeadProtectedPixel(x, y)) continue;
+            // 若紧邻正脸过渡外缘，做柔和色温延伸
+            let sumR = 0, sumG = 0, sumB = 0, wSum = 0;
+            const nbs = [p - 1, p + 1, p - TEX_SIZE, p + TEX_SIZE];
+            for (const nb of nbs) {
+              if (curMask[nb] > 0.05) {
+                const w = curMask[nb];
+                sumR += rgba[nb * 4] * w;
+                sumG += rgba[nb * 4 + 1] * w;
+                sumB += rgba[nb * 4 + 2] * w;
+                wSum += w;
+              }
+            }
+            if (wSum > 0) {
+              const blend = 0.22 * (1 - s / steps);
+              rgba[p * 4]     = rgba[p * 4]     * (1 - blend) + (sumR / wSum) * blend;
+              rgba[p * 4 + 1] = rgba[p * 4 + 1] * (1 - blend) + (sumG / wSum) * blend;
+              rgba[p * 4 + 2] = rgba[p * 4 + 2] * (1 - blend) + (sumB / wSum) * blend;
+              nextMask[p] = 0.12;
+            }
+          }
+        }
+        curMask.set(nextMask);
+      }
+    }
+
+    // =========================================================================
+    // 8. 左栏原照画布渲染（含逆向网格投影与可拖拽青色鼻翼外缘点）
+    // =========================================================================
+    function getPhotoCanvasTransform() {
+      const pw = state.photoW || 512, ph = state.photoH || 512;
+      const scale = Math.min(512 / pw, 512 / ph);
+      const ox = (512 - pw * scale) * 0.5;
+      const oy = (512 - ph * scale) * 0.5;
+      return { scale, ox, oy };
+    }
+
+    function renderPhotoSpaceCanvas() {
+      const canvas = document.getElementById('alignCanvas');
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#020617';
+      ctx.fillRect(0, 0, 512, 512);
+
+      if (!state.photoW || !state.photoCanvas) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+        ctx.setLineDash([8, 6]);
+        ctx.lineWidth = 2;
+        ctx.strokeRect(36, 36, 440, 440);
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '600 18px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('请上传或拖放正面人脸照片', 256, 244);
+        ctx.fillStyle = '#64748b';
+        ctx.font = '13px Inter, sans-serif';
+        ctx.fillText('支持直接点击上方区域或拖入图片文件', 256, 274);
+        ctx.restore();
+        return;
+      }
+
+      const { scale, ox, oy } = getPhotoCanvasTransform();
+      ctx.drawImage(state.photoCanvas, ox, oy, state.photoW * scale, state.photoH * scale);
+
+      const toC = (x, y) => [ox + x * scale, oy + y * scale];
+
+      // 逆向网格投影预览（每隔 2 格绘制，直观查看是否平滑无折叠）
+      if (document.getElementById('showInverseGridToggle').checked && state.gridX) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
+        ctx.lineWidth = 1;
+        const cols = GRID_COLS, rows = GRID_ROWS;
+        const idxOf = (c, r) => r * (cols + 1) + c;
+        for (let r = 0; r <= rows; r += 2) {
+          ctx.beginPath();
+          for (let c = 0; c <= cols; c++) {
+            const id = idxOf(c, r);
+            const [cx, cy] = toC(state.gridX[id], state.gridY[id]);
+            if (c === 0) ctx.moveTo(cx, cy); else ctx.lineTo(cx, cy);
+          }
+          ctx.stroke();
+        }
+        for (let c = 0; c <= cols; c += 2) {
+          ctx.beginPath();
+          for (let r = 0; r <= rows; r++) {
+            const id = idxOf(c, r);
+            const [cx, cy] = toC(state.gridX[id], state.gridY[id]);
+            if (r === 0) ctx.moveTo(cx, cy); else ctx.lineTo(cx, cy);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 24 点关键点与青色鼻翼宽度标尺
+      if (document.getElementById('showPhotoLandmarksToggle').checked && state.photoControlPts) {
+        const pts = state.photoControlPts;
+        ctx.save();
+
+        // 鼻翼宽度标尺连线
+        const [nlx, nly] = toC(pts.noseL.x, pts.noseL.y);
+        const [nrx, nry] = toC(pts.noseR.x, pts.noseR.y);
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(nlx, nly);
+        ctx.lineTo(nrx, nry);
+        ctx.stroke();
+
+        // 24 个关键点
+        for (const spec of CONTROL_POINTS_SPEC) {
+          const p = pts[spec.id];
+          if (!p) continue;
+          const [cx, cy] = toC(p.x, p.y);
+          const isNoseWing = spec.id === 'noseL' || spec.id === 'noseR';
+          ctx.beginPath();
+          ctx.arc(cx, cy, isNoseWing ? 6.5 : 3.2, 0, Math.PI * 2);
+          ctx.fillStyle = spec.color;
+          ctx.fill();
+          ctx.strokeStyle = isNoseWing ? '#ffffff' : '#020617';
+          ctx.lineWidth = isNoseWing ? 2 : 1;
+          ctx.stroke();
+        }
+
+        // 鼻翼标尺文字
+        const phNoseW = Math.round(Math.hypot(pts.noseR.x - pts.noseL.x, pts.noseR.y - pts.noseL.y));
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
+        ctx.fillRect((nlx + nrx) * 0.5 - 38, Math.max(nly, nry) + 10, 76, 18);
+        ctx.fillStyle = '#22d3ee';
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`鼻宽 ${phNoseW}px`, (nlx + nrx) * 0.5, Math.max(nly, nry) + 23);
+        ctx.restore();
+      }
+    }
+
+    // =========================================================================
+    // 9. 中栏 1024×1024 成品画布渲染（含控制点、热力图、样板叠印、前后对比）
+    // =========================================================================
+    function renderMiddleUvPanel() {
+      const canvas = document.getElementById('uvDisplayCanvas');
+      const ctx = canvas.getContext('2d');
+      const slot = state.activeSlot;
+
+      ctx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+      ctx.drawImage(state.finalTextures[slot], 0, 0);
+
+      if (slot !== 'head') return;
+
+      // 1) 前后对比分割线（左侧刚性原照 vs 右侧逆向成品）
+      const compareOn = document.getElementById('compareToggle').checked && !!state.photoPixels;
+      if (compareOn) {
+        const splitX = Math.round(state.compareRatio * TEX_SIZE);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, splitX, TEX_SIZE);
+        ctx.clip();
+        ctx.drawImage(state.rigidCompareCanvas, 0, 0);
+        ctx.restore();
+
+        ctx.save();
+        ctx.strokeStyle = '#f472b6';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(splitX, 0);
+        ctx.lineTo(splitX, TEX_SIZE);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.fillRect(splitX - 116, 18, 108, 26);
+        ctx.fillRect(splitX + 8, 18, 122, 26);
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = 'bold 14px Inter, sans-serif';
+        ctx.fillText('刚性原照', splitX - 96, 36);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText('逆向 UV 成品', splitX + 18, 36);
+        ctx.restore();
+      }
+
+      // 2) 样板皮肤叠印透视校验
+      if (state.overlayAlpha > 0) {
+        ctx.save();
+        ctx.globalAlpha = state.overlayAlpha / 100;
+        ctx.drawImage(state.customHeadTemplate || state.baseTemplates.head, 0, 0, TEX_SIZE, TEX_SIZE);
+        ctx.restore();
+      }
+
+      // 3) Jacobian 失真热力图 / 独立 UV Mask 可视化
+      const hm = document.getElementById('heatmapModeSelect').value;
+      if (hm !== 'none' && state.photoPixels) {
+        if (hm === 'mask') {
+          const mCanvas = makeCanvas(TEX_SIZE, TEX_SIZE);
+          const mCtx = mCanvas.getContext('2d');
+          const img = mCtx.createImageData(TEX_SIZE, TEX_SIZE);
+          for (let i = 0; i < TEX_SIZE * TEX_SIZE; i++) {
+            const a = state.independentUvMaskData[i];
+            img.data[i * 4] = 34;
+            img.data[i * 4 + 1] = 211;
+            img.data[i * 4 + 2] = 238;
+            img.data[i * 4 + 3] = Math.round(a * 175);
+          }
+          mCtx.putImageData(img, 0, 0);
+          ctx.drawImage(mCanvas, 0, 0);
+        } else if (state.cellMetrics) {
+          const cols = GRID_COLS, rows = GRID_ROWS;
+          const duCell = (UV_MAX_U - UV_MIN_U) / cols;
+          const dvCell = (UV_MAX_V - UV_MIN_V) / rows;
+          ctx.save();
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              const cm = state.cellMetrics[r * cols + c];
+              let norm = 0;
+              if (hm === 'stretch') norm = clamp((cm.stretch - 1.0) / 1.0, 0, 1);
+              else if (hm === 'area') norm = clamp(Math.abs(Math.log2(Math.max(0.1, cm.area))) / 1.2, 0, 1);
+              else if (hm === 'smooth') norm = clamp(cm.smooth / 0.6, 0, 1);
+              const hue = (1 - norm) * 120; // 绿 -> 黄 -> 红
+              ctx.fillStyle = cm.det <= 0 ? 'rgba(244, 63, 94, 0.72)' : `hsla(${hue}, 90%, 50%, 0.36)`;
+              ctx.fillRect(
+                (UV_MIN_U + c * duCell) * TEX_SIZE,
+                (UV_MIN_V + r * dvCell) * TEX_SIZE,
+                duCell * TEX_SIZE + 0.5,
+                dvCell * TEX_SIZE + 0.5
+              );
+            }
+          }
+          ctx.restore();
+        }
+      }
+
+      // 4) SL 官方 UV 分区参考线
+      if (document.getElementById('showSlZonesToggle').checked) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+        ctx.setLineDash([8, 6]);
+        ctx.lineWidth = 2;
+        ctx.strokeRect(10, 10, 1004, 624); // 正脸区
+        ctx.strokeRect(10, 675, 195, 338); // 左耳
+        ctx.strokeRect(819, 675, 195, 338); // 右耳
+        ctx.strokeRect(410, 752, 204, 268); // 口腔/舌头/牙齿
+        ctx.strokeRect(892, 4, 128, 84); // 睫毛
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = 'bold 16px Inter, sans-serif';
+        ctx.fillText('Head Face Island (y: 0.01~0.62)', 24, 34);
+        ctx.fillText('L Ear', 24, 700);
+        ctx.fillText('R Ear', 832, 700);
+        ctx.fillText('Oral/Teeth', 456, 774);
+        ctx.restore();
+      }
+
+      // 5) 24 个五官控制点与鼻翼宽度标尺
+      if (document.getElementById('showControlPtsToggle').checked) {
+        const uvPts = getEffectiveUvPts();
+        ctx.save();
+
+        // 中心对称辅助线
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
+        ctx.setLineDash([6, 6]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(512, 30);
+        ctx.lineTo(512, 560);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 骨架连线
+        for (const [a, b] of SKELETON_EDGES) {
+          const pa = uvPts[a], pb = uvPts[b];
+          const specA = CONTROL_POINTS_SPEC.find(s => s.id === a);
+          ctx.strokeStyle = (a === 'noseL' && b === 'noseR') ? '#22d3ee' : (specA ? specA.color : '#38bdf8');
+          ctx.lineWidth = (a === 'noseL' && b === 'noseR') ? 3 : 2;
+          ctx.beginPath();
+          ctx.moveTo(pa.u * TEX_SIZE, pa.v * TEX_SIZE);
+          ctx.lineTo(pb.u * TEX_SIZE, pb.v * TEX_SIZE);
+          ctx.stroke();
+        }
+
+        // 鼻翼宽度像素标尺文字
+        const nlx = uvPts.noseL.u * TEX_SIZE, nly = uvPts.noseL.v * TEX_SIZE;
+        const nrx = uvPts.noseR.u * TEX_SIZE, nry = uvPts.noseR.v * TEX_SIZE;
+        const uvNoseW = Math.round(nrx - nlx);
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.82)';
+        ctx.fillRect((nlx + nrx) * 0.5 - 52, Math.max(nly, nry) + 12, 104, 22);
+        ctx.fillStyle = '#22d3ee';
+        ctx.font = 'bold 13px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`UV 鼻宽 ${uvNoseW}px`, (nlx + nrx) * 0.5, Math.max(nly, nry) + 28);
+
+        // 控制节点圆点
+        const editMode = document.getElementById('editControlPtsToggle').checked;
+        for (const spec of CONTROL_POINTS_SPEC) {
+          const p = uvPts[spec.id];
+          const x = p.u * TEX_SIZE, y = p.v * TEX_SIZE;
+          const isHover = state.hoverUvPtId === spec.id || state.draggingUvPtId === spec.id;
+          const isNoseWing = spec.id === 'noseL' || spec.id === 'noseR';
+          const rad = isHover ? 9 : (isNoseWing ? 7.5 : (editMode ? 6.5 : 5.5));
+          ctx.beginPath();
+          ctx.arc(x, y, rad, 0, Math.PI * 2);
+          ctx.fillStyle = spec.color;
+          ctx.fill();
+          ctx.strokeStyle = isHover ? '#ffffff' : '#020617';
+          ctx.lineWidth = isHover ? 2.5 : 2;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    // =========================================================================
+    // 10. 中栏视口缩放与平移变换
+    // =========================================================================
+    function applyUvViewTransform() {
+      const layer = document.getElementById('uvTransformLayer');
+      layer.style.transform = `translate(${state.uvPanX}px, ${state.uvPanY}px) scale(${state.uvZoom})`;
+      document.getElementById('zoomPctLabel').textContent = `${Math.round(state.uvZoom * 100)}%`;
+      const canvas = document.getElementById('uvDisplayCanvas');
+      canvas.style.imageRendering = state.uvZoom >= 2.5 ? 'pixelated' : 'auto';
+    }
+
+    function fitUvView() {
+      const vp = document.getElementById('uvViewport');
+      const rect = vp.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 10) return;
+      const pad = 28;
+      const z = Math.min((rect.width - pad) / TEX_SIZE, (rect.height - pad) / TEX_SIZE);
+      state.uvZoom = clamp(z, 0.25, 4);
+      state.uvPanX = (rect.width - TEX_SIZE * state.uvZoom) * 0.5;
+      state.uvPanY = (rect.height - TEX_SIZE * state.uvZoom) * 0.5;
+      applyUvViewTransform();
+    }
+
+    function zoomUvAt(factor, clientX, clientY) {
+      const vp = document.getElementById('uvViewport');
+      const rect = vp.getBoundingClientRect();
+      const vx = clientX - rect.left;
+      const vy = clientY - rect.top;
+      const oldZ = state.uvZoom;
+      const newZ = clamp(oldZ * factor, 0.35, 8.0);
+      const canvasX = (vx - state.uvPanX) / oldZ;
+      const canvasY = (vy - state.uvPanY) / oldZ;
+      state.uvZoom = newZ;
+      state.uvPanX = vx - canvasX * newZ;
+      state.uvPanY = vy - canvasY * newZ;
+      applyUvViewTransform();
+    }
+
+    function clientToUvCanvas(clientX, clientY) {
+      const vp = document.getElementById('uvViewport');
+      const rect = vp.getBoundingClientRect();
+      return {
+        x: (clientX - rect.left - state.uvPanX) / state.uvZoom,
+        y: (clientY - rect.top - state.uvPanY) / state.uvZoom
+      };
+    }
+
+    // =========================================================================
+    // 11. Three.js 真实 3D 模型加载与实时换肤预览（自动拉取 Ruth2 + 自动修正朝向）
+    // =========================================================================
+    function initThreePreview() {
+      const container = document.getElementById('threeContainer');
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0b1120);
+
+      const camera = new THREE.PerspectiveCamera(32, Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight), 0.05, 50);
+      camera.position.set(0, 0.04, 1.35);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(container.clientWidth || 300, container.clientHeight || 300);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+      container.appendChild(renderer.domElement);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.target.set(0, 0, 0);
+
+      // 柔和三点人像布光
+      scene.add(new THREE.HemisphereLight(0xfff5ee, 0x334155, 1.25));
+      const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.55);
+      keyLight.position.set(1.2, 1.6, 2.2);
+      scene.add(keyLight);
+      const rimLight = new THREE.DirectionalLight(0xbae6fd, 0.75);
+      rimLight.position.set(-1.8, 0.8, -1.6);
+      scene.add(rimLight);
+
+      const headTex = new THREE.CanvasTexture(state.finalTextures.head);
+      headTex.colorSpace = THREE.SRGBColorSpace;
+      headTex.flipY = true;
+      headTex.anisotropy = 8;
+
+      state.three = { scene, camera, renderer, controls, modelRoot: null, headTexture: headTex, headMaterials: [], flipUvY: false };
+
+      const resizeThree = () => {
+        const w = container.clientWidth, h = container.clientHeight;
+        if (w < 10 || h < 10) return;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      };
+      new ResizeObserver(resizeThree).observe(container);
+
+      const animate = () => {
+        requestAnimationFrame(animate);
+        controls.update();
+        renderer.render(scene, camera);
+      };
+      animate();
+    }
+
+    // 基于 SL Head UV 中轴线 (u ∈ [0.40, 0.60]) 法线方向自动解算正面朝向，修正 .dae 侧面朝向问题
+    function detectFrontYawFromUV(root) {
+      root.updateMatrixWorld(true);
+      const normalSum = new THREE.Vector3();
+      const v0 = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
+      const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), fn = new THREE.Vector3();
+
+      root.traverse(obj => {
+        if (!obj.isMesh || !obj.geometry) return;
+        const pos = obj.geometry.attributes.position;
+        const uv = obj.geometry.attributes.uv;
+        if (!pos || !uv) return;
+        const index = obj.geometry.index;
+        const triCount = index ? index.count / 3 : pos.count / 3;
+        for (let t = 0; t < triCount; t++) {
+          const a = index ? index.getX(t * 3) : t * 3;
+          const b = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+          const c = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+          const uAvg = (uv.getX(a) + uv.getX(b) + uv.getX(c)) / 3;
+          const vAvg = (uv.getY(a) + uv.getY(b) + uv.getY(c)) / 3;
+          // 仅统计 SL 正脸中轴条带（兼容 flipY true/false）
+          if (uAvg >= 0.40 && uAvg <= 0.60 && ((vAvg >= 0.48 && vAvg <= 0.85) || (vAvg >= 0.15 && vAvg <= 0.52))) {
+            v0.fromBufferAttribute(pos, a).applyMatrix4(obj.matrixWorld);
+            v1.fromBufferAttribute(pos, b).applyMatrix4(obj.matrixWorld);
+            v2.fromBufferAttribute(pos, c).applyMatrix4(obj.matrixWorld);
+            e1.subVectors(v1, v0);
+            e2.subVectors(v2, v0);
+            fn.crossVectors(e1, e2);
+            normalSum.add(fn);
+          }
+        }
+      });
+
+      if (normalSum.lengthSq() < 1e-8) return 0;
+      const yaw = Math.atan2(normalSum.x, normalSum.z);
+      // 对齐到最近的 90° 倍数，让正脸精准直面 +Z 相机
+      const deg = Math.round((-yaw * 180 / Math.PI) / 90) * 90;
+      return deg;
+    }
+
+    function mountReal3DModel(object3D, name) {
+      const t = state.three;
+      if (t.modelRoot) {
+        t.scene.remove(t.modelRoot);
+        t.modelRoot = null;
+      }
+
+      const wrapper = new THREE.Group();
+      wrapper.add(object3D);
+
+      // 归一化尺寸与居中
+      const box = new THREE.Box3().setFromObject(wrapper);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      const maxDim = Math.max(size.x, size.y, size.z, 1e-4);
+      const scale = 0.65 / maxDim;
+      object3D.position.sub(center);
+      wrapper.scale.setScalar(scale);
+
+      // 替换材质以应用实时 1024×1024 Head 皮肤贴图
+      t.headMaterials = [];
+      wrapper.traverse(obj => {
+        if (!obj.isMesh) return;
+        const mat = new THREE.MeshStandardMaterial({
+          map: t.headTexture,
+          roughness: 0.56,
+          metalness: 0.02,
+          side: THREE.DoubleSide
+        });
+        obj.material = mat;
+        t.headMaterials.push(mat);
+      });
+
+      t.scene.add(wrapper);
+      t.modelRoot = wrapper;
+
+      // 自动解算正面朝向
+      const autoYaw = detectFrontYawFromUV(wrapper);
+      wrapper.rotation.y = THREE.MathUtils.degToRad(autoYaw);
+
+      document.getElementById('threePlaceholder').classList.add('hidden');
+      document.getElementById('modelInfoText').textContent = `${name} (${autoYaw}°)`;
+      updateThreeHeadTexture();
+    }
+
+    function updateThreeHeadTexture() {
+      if (state.three.headTexture) {
+        state.three.headTexture.flipY = !state.three.flipUvY;
+        state.three.headTexture.needsUpdate = true;
+      }
+    }
+
+    async function tryAutoLoadRuth2Head() {
+      const loader = new ColladaLoader();
+      const statusEl = document.getElementById('threeStatusText');
+      const placeholderEl = document.getElementById('threePlaceholder');
+      placeholderEl.classList.remove('hidden');
+
+      for (let i = 0; i < AUTO_MODEL_MIRRORS.length; i++) {
+        const url = AUTO_MODEL_MIRRORS[i];
+        try {
+          statusEl.textContent = `正在从镜像 ${i + 1}/${AUTO_MODEL_MIRRORS.length} 拉取 Ruth2v4HeadDraft09.dae...`;
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 10000);
+          const resp = await fetch(url, { mode: 'cors', signal: controller.signal });
+          clearTimeout(timer);
+          if (!resp.ok) continue;
+          const text = await resp.text();
+          if (!text || !text.includes('<COLLADA')) continue;
+          const parsed = loader.parse(text, '');
+          mountReal3DModel(parsed.scene, 'Ruth2v4HeadDraft09');
+          setStatus('已自动加载真实 Ruth2 头部网格');
+          return;
+        } catch (err) {
+          console.info(`镜像 ${i + 1} 拉取跳过:`, url);
+        }
+      }
+      statusEl.innerHTML =
+        '当前预览环境可能限制外网访问 GitHub/CDN，无法拉取 Ruth2。请点击上方 <span class="text-sky-300">导入模型</span> 或直接拖入本地 <span class="text-emerald-300">.dae / .glb / .obj</span> 文件。';
+    }
+
+    async function handleLocalModelFile(file) {
+      const ext = file.name.split('.').pop().toLowerCase();
+      setStatus(`正在加载模型 ${file.name}...`);
+      try {
+        if (ext === 'dae') {
+          const text = await file.text();
+          const parsed = new ColladaLoader().parse(text, '');
+          mountReal3DModel(parsed.scene, file.name);
+        } else if (ext === 'glb' || ext === 'gltf') {
+          const buf = await file.arrayBuffer();
+          new GLTFLoader().parse(buf, '', gltf => mountReal3DModel(gltf.scene, file.name));
+        } else if (ext === 'obj') {
+          const text = await file.text();
+          mountReal3DModel(new OBJLoader().parse(text), file.name);
+        }
+        setStatus(`已加载本地模型: ${file.name}`);
+      } catch (err) {
+        console.error('模型解析失败:', err);
+        setStatus('模型解析失败，请确认文件格式正确');
+      }
+    }
+
+    // =========================================================================
+    // 12. 文件读取与全套交互事件绑定
+    // =========================================================================
+    function readImageFile(file, onLoad) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => onLoad(img);
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function loadUserPhoto(img, fileName) {
+      // 限制最大边至 1600px 以保持高清晰毛孔同时流畅重采样
+      const maxSide = 1600;
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const w = Math.max(64, Math.round(img.width * scale));
+      const h = Math.max(64, Math.round(img.height * scale));
+
+      const c = makeCanvas(w, h);
+      const ctx = c.getContext('2d');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, w, h);
+
+      state.photoCanvas = c;
+      state.photoW = w;
+      state.photoH = h;
+      state.photoPixels = ctx.getImageData(0, 0, w, h).data;
+
+      document.getElementById('photoMetaText').textContent = `${fileName} (${w}×${h})`;
+      setStatus('正在执行 MediaPipe 468 点检测与逆向 UV 映射...');
+      await detectPhotoLandmarks();
+      bakeAllTextures();
+      setStatus('逆向 UV 映射与鼻翼宽度对齐完成');
+    }
+
+    async function loadCustomHeadTemplate(img, fileName) {
+      const c = makeCanvas(TEX_SIZE, TEX_SIZE);
+      c.getContext('2d').drawImage(img, 0, 0, TEX_SIZE, TEX_SIZE);
+      state.customHeadTemplate = c;
+      document.getElementById('templateMetaText').textContent = fileName;
+      setStatus('正在从真实 SL 样板反向锁定 24 个五官 UV 坐标...');
+      const ok = await detectTemplateUvLandmarks(c);
+      bakeAllTextures();
+      setStatus(ok ? '已锁定真实 SL 样板 UV 五官坐标' : '已载入自定义样板（使用默认参考 UV 坐标）');
+    }
+
+    function bindEvents() {
+      // 1) 原照上传与拖放
+      const photoZone = document.getElementById('photoDropZone');
+      const photoInput = document.getElementById('photoFileInput');
+      photoZone.addEventListener('click', () => photoInput.click());
+      photoInput.addEventListener('change', e => {
+        const f = e.target.files[0];
+        if (f) readImageFile(f, img => loadUserPhoto(img, f.name));
+      });
+      photoZone.addEventListener('dragover', e => { e.preventDefault(); photoZone.classList.add('border-sky-300'); });
+      photoZone.addEventListener('dragleave', () => photoZone.classList.remove('border-sky-300'));
+      photoZone.addEventListener('drop', e => {
+        e.preventDefault(); photoZone.classList.remove('border-sky-300');
+        const f = e.dataTransfer.files[0];
+        if (f && f.type.startsWith('image/')) readImageFile(f, img => loadUserPhoto(img, f.name));
+      });
+
+      // 2) 样板 Skin 上传与拖放
+      const tplZone = document.getElementById('templateDropZone');
+      const tplInput = document.getElementById('templateFileInput');
+      tplZone.addEventListener('click', () => tplInput.click());
+      tplInput.addEventListener('change', e => {
+        const f = e.target.files[0];
+        if (f) readImageFile(f, img => loadCustomHeadTemplate(img, f.name));
+      });
+      tplZone.addEventListener('dragover', e => { e.preventDefault(); tplZone.classList.add('border-emerald-300'); });
+      tplZone.addEventListener('dragleave', () => tplZone.classList.remove('border-emerald-300'));
+      tplZone.addEventListener('drop', e => {
+        e.preventDefault(); tplZone.classList.remove('border-emerald-300');
+        const f = e.dataTransfer.files[0];
+        if (f && f.type.startsWith('image/')) readImageFile(f, img => loadCustomHeadTemplate(img, f.name));
+      });
+
+      document.getElementById('resetTemplateBtn').addEventListener('click', () => {
+        state.customHeadTemplate = null;
+        state.targetUvPts = createDefaultUvPts();
+        document.getElementById('templateMetaText').textContent = '内置标准样板';
+        bakeAllTextures();
+      });
+
+      // 3) 模型上传、拖放与 Ruth2 重试
+      document.getElementById('retryRuth2Btn').addEventListener('click', tryAutoLoadRuth2Head);
+      document.getElementById('modelFileInput').addEventListener('change', e => {
+        if (e.target.files[0]) handleLocalModelFile(e.target.files[0]);
+      });
+      const threeBox = document.getElementById('threeContainer');
+      threeBox.addEventListener('dragover', e => e.preventDefault());
+      threeBox.addEventListener('drop', e => {
+        e.preventDefault();
+        if (e.dataTransfer.files[0]) handleLocalModelFile(e.dataTransfer.files[0]);
+      });
+
+      document.querySelectorAll('.yaw-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const deg = Number(btn.dataset.yaw);
+          if (state.three.modelRoot) state.three.modelRoot.rotation.y = THREE.MathUtils.degToRad(deg);
+        });
+      });
+      document.getElementById('flipUvYToggle').addEventListener('change', e => {
+        state.three.flipUvY = e.target.checked;
+        updateThreeHeadTexture();
+      });
+
+      // 4) 左栏参数滑块与开关
+      const bindSlider = (id, labelId, fmt, onChange) => {
+        const el = document.getElementById(id);
+        el.addEventListener('input', () => {
+          const v = Number(el.value);
+          document.getElementById(labelId).textContent = fmt(v);
+          onChange(v);
+        });
+      };
+
+      bindSlider('noseWidthOffsetSlider', 'noseWidthOffsetVal', v => `${v > 0 ? '+' : ''}${v}px`, v => {
+        state.noseWidthOffsetPx = v;
+        bakeAllTextures();
+      });
+      document.getElementById('lockNoseWidthToggle').addEventListener('change', e => {
+        state.lockNoseWidth = e.target.checked;
+        bakeAllTextures();
+      });
+
+      bindSlider('lambdaLandmarkSlider', 'lambdaLandmarkVal', v => (v / 100).toFixed(2), v => { state.lambdaLandmark = v / 100; bakeAllTextures(); });
+      bindSlider('lambdaStretchSlider',  'lambdaStretchVal',  v => (v / 100).toFixed(2), v => { state.lambdaStretch = v / 100; bakeAllTextures(); });
+      bindSlider('lambdaAreaSlider',     'lambdaAreaVal',     v => (v / 100).toFixed(2), v => { state.lambdaArea = v / 100; bakeAllTextures(); });
+      bindSlider('lambdaSmoothSlider',   'lambdaSmoothVal',   v => (v / 100).toFixed(2), v => { state.lambdaSmooth = v / 100; bakeAllTextures(); });
+      bindSlider('featureRigiditySlider','featureRigidityVal',v => `${(v / 10).toFixed(1)}x`, v => { state.featureRigidity = v / 10; bakeAllTextures(); });
+
+      bindSlider('featherSlider', 'featherVal', v => `${v}px`, v => {
+        state.featherPx = v;
+        buildPhotoFaceOvalMask();
+        bakeAllTextures();
+      });
+      bindSlider('seamlessBlendSlider', 'seamlessBlendVal', v => `${v}%`, v => {
+        state.seamlessBlend = v / 100;
+        bakeAllTextures();
+      });
+      bindSlider('paddingSlider', 'paddingVal', v => `${v}px`, v => { state.paddingPx = v; bakeAllTextures(); });
+      bindSlider('overlayAlphaSlider', 'overlayAlphaVal', v => `${v}%`, v => { state.overlayAlpha = v; renderMiddleUvPanel(); });
+
+      document.getElementById('samplerModeSelect').addEventListener('change', e => { state.samplerMode = e.target.value; bakeAllTextures(); });
+      document.getElementById('syncTemplateLabToggle').addEventListener('change', e => { state.syncTemplateLab = e.target.checked; bakeAllTextures(); });
+      document.getElementById('darkenEyeSlitToggle').addEventListener('change', e => { state.darkenEyeSlit = e.target.checked; bakeAllTextures(); });
+
+      document.getElementById('resetWeightsBtn').addEventListener('click', () => {
+        state.lambdaLandmark = 0.88; state.lambdaStretch = 0.65;
+        state.lambdaArea = 0.35; state.lambdaSmooth = 0.45; state.featureRigidity = 1.8;
+        document.getElementById('lambdaLandmarkSlider').value = 88; document.getElementById('lambdaLandmarkVal').textContent = '0.88';
+        document.getElementById('lambdaStretchSlider').value = 65;  document.getElementById('lambdaStretchVal').textContent = '0.65';
+        document.getElementById('lambdaAreaSlider').value = 35;     document.getElementById('lambdaAreaVal').textContent = '0.35';
+        document.getElementById('lambdaSmoothSlider').value = 45;   document.getElementById('lambdaSmoothVal').textContent = '0.45';
+        document.getElementById('featureRigiditySlider').value = 18;document.getElementById('featureRigidityVal').textContent = '1.8x';
+        bakeAllTextures();
+      });
+
+      document.getElementById('showInverseGridToggle').addEventListener('change', renderPhotoSpaceCanvas);
+      document.getElementById('showPhotoLandmarksToggle').addEventListener('change', renderPhotoSpaceCanvas);
+      document.getElementById('reSolveBtn').addEventListener('click', bakeAllTextures);
+
+      // 左栏原照上直接拖拽青色左右鼻翼外缘点（对称联动）
+      const alignCanvas = document.getElementById('alignCanvas');
+      alignCanvas.addEventListener('pointerdown', e => {
+        if (!state.photoControlPts || !document.getElementById('editPhotoNoseToggle').checked) return;
+        const rect = alignCanvas.getBoundingClientRect();
+        const cx = (e.clientX - rect.left) * (512 / rect.width);
+        const cy = (e.clientY - rect.top) * (512 / rect.height);
+        const { scale, ox, oy } = getPhotoCanvasTransform();
+        for (const id of ['noseL', 'noseR']) {
+          const p = state.photoControlPts[id];
+          const px = ox + p.x * scale, py = oy + p.y * scale;
+          if (Math.hypot(cx - px, cy - py) < 16) {
+            state.draggingPhotoNoseId = id;
+            alignCanvas.setPointerCapture(e.pointerId);
+            return;
+          }
+        }
+      });
+      alignCanvas.addEventListener('pointermove', e => {
+        if (!state.draggingPhotoNoseId || !state.photoControlPts) return;
+        const rect = alignCanvas.getBoundingClientRect();
+        const cx = (e.clientX - rect.left) * (512 / rect.width);
+        const cy = (e.clientY - rect.top) * (512 / rect.height);
+        const { scale, ox, oy } = getPhotoCanvasTransform();
+        const nx = clamp((cx - ox) / scale, 0, state.photoW);
+        const ny = clamp((cy - oy) / scale, 0, state.photoH);
+        const tipX = state.photoControlPts.noseTip.x;
+        state.photoControlPts[state.draggingPhotoNoseId] = { x: nx, y: ny };
+        if (document.getElementById('mirrorEditToggle').checked) {
+          const other = state.draggingPhotoNoseId === 'noseL' ? 'noseR' : 'noseL';
+          state.photoControlPts[other] = { x: clamp(2 * tipX - nx, 0, state.photoW), y: ny };
+        }
+        bakeAllTextures();
+      });
+      alignCanvas.addEventListener('pointerup', () => { state.draggingPhotoNoseId = null; });
+
+      // 5) 中栏槽位标签与显示开关
+      document.querySelectorAll('.slot-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeSlot = btn.dataset.slot;
+          document.querySelectorAll('.slot-tab').forEach(b => {
+            b.className = b === btn
+              ? 'slot-tab px-2.5 py-1 rounded-md font-medium bg-sky-500 text-slate-950 cursor-pointer'
+              : 'slot-tab px-2.5 py-1 rounded-md font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer';
+          });
+          renderMiddleUvPanel();
+        });
+      });
+
+      ['showControlPtsToggle', 'editControlPtsToggle', 'compareToggle', 'showSlZonesToggle'].forEach(id => {
+        document.getElementById(id).addEventListener('change', renderMiddleUvPanel);
+      });
+      document.getElementById('heatmapModeSelect').addEventListener('change', renderMiddleUvPanel);
+
+      document.getElementById('resetUvPtsBtn').addEventListener('click', () => {
+        state.targetUvPts = createDefaultUvPts();
+        state.noseWidthOffsetPx = 0;
+        document.getElementById('noseWidthOffsetSlider').value = 0;
+        document.getElementById('noseWidthOffsetVal').textContent = '0px';
+        bakeAllTextures();
+      });
+
+      // 6) 中栏滚轮定点缩放、左键平移、24 点拖拽与对比分割线拖拽
+      const vp = document.getElementById('uvViewport');
+      vp.addEventListener('wheel', e => {
+        e.preventDefault();
+        zoomUvAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY);
+      }, { passive: false });
+
+      vp.addEventListener('dblclick', fitUvView);
+      document.getElementById('zoomInBtn').addEventListener('click', () => {
+        const r = vp.getBoundingClientRect();
+        zoomUvAt(1.25, r.left + r.width * 0.5, r.top + r.height * 0.5);
+      });
+      document.getElementById('zoomOutBtn').addEventListener('click', () => {
+        const r = vp.getBoundingClientRect();
+        zoomUvAt(0.8, r.left + r.width * 0.5, r.top + r.height * 0.5);
+      });
+      document.getElementById('zoom100Btn').addEventListener('click', () => {
+        const r = vp.getBoundingClientRect();
+        state.uvZoom = 1;
+        state.uvPanX = (r.width - TEX_SIZE) * 0.5;
+        state.uvPanY = (r.height - TEX_SIZE) * 0.5;
+        applyUvViewTransform();
+      });
+      document.getElementById('zoomFitBtn').addEventListener('click', fitUvView);
+
+      vp.addEventListener('pointerdown', e => {
+        const pt = clientToUvCanvas(e.clientX, e.clientY);
+        const compareOn = document.getElementById('compareToggle').checked && state.activeSlot === 'head' && !!state.photoPixels;
+        if (compareOn && Math.abs(pt.x - state.compareRatio * TEX_SIZE) < 16 / state.uvZoom) {
+          state.draggingCompareLine = true;
+          vp.setPointerCapture(e.pointerId);
+          return;
+        }
+
+        if (state.activeSlot === 'head' && document.getElementById('editControlPtsToggle').checked && document.getElementById('showControlPtsToggle').checked) {
+          const uvPts = getEffectiveUvPts();
+          const hitR = 14 / state.uvZoom;
+          for (const spec of CONTROL_POINTS_SPEC) {
+            const p = uvPts[spec.id];
+            if (Math.hypot(pt.x - p.u * TEX_SIZE, pt.y - p.v * TEX_SIZE) <= hitR) {
+              state.draggingUvPtId = spec.id;
+              vp.setPointerCapture(e.pointerId);
+              return;
+            }
+          }
+        }
+
+        state.isPanningUv = true;
+        state.lastMouseX = e.clientX;
+        state.lastMouseY = e.clientY;
+        vp.setPointerCapture(e.pointerId);
+      });
+
+      vp.addEventListener('pointermove', e => {
+        const pt = clientToUvCanvas(e.clientX, e.clientY);
+        if (state.draggingCompareLine) {
+          state.compareRatio = clamp(pt.x / TEX_SIZE, 0.05, 0.95);
+          renderMiddleUvPanel();
+          return;
+        }
+        if (state.draggingUvPtId) {
+          const id = state.draggingUvPtId;
+          const spec = CONTROL_POINTS_SPEC.find(s => s.id === id);
+          const nu = clamp(pt.x / TEX_SIZE, 0.04, 0.96);
+          const nv = clamp(pt.y / TEX_SIZE, 0.02, 0.62);
+          // 若拖动的是鼻翼点，先吸收滑块偏置再写回基准点
+          const halfDeltaU = (state.noseWidthOffsetPx * 0.5) / TEX_SIZE;
+          let baseU = nu;
+          if (id === 'noseL') baseU = nu + halfDeltaU;
+          if (id === 'noseR') baseU = nu - halfDeltaU;
+          state.targetUvPts[id] = { u: clamp(baseU, 0.04, 0.96), v: nv };
+          if (spec && spec.mirror && document.getElementById('mirrorEditToggle').checked) {
+            state.targetUvPts[spec.mirror] = { u: clamp(1 - baseU, 0.04, 0.96), v: nv };
+          }
+          bakeAllTextures();
+          return;
+        }
+        if (state.isPanningUv) {
+          state.uvPanX += e.clientX - state.lastMouseX;
+          state.uvPanY += e.clientY - state.lastMouseY;
+          state.lastMouseX = e.clientX;
+          state.lastMouseY = e.clientY;
+          applyUvViewTransform();
+          return;
+        }
+
+        // 悬停高亮控制点坐标
+        let found = null;
+        if (state.activeSlot === 'head' && document.getElementById('showControlPtsToggle').checked) {
+          const uvPts = getEffectiveUvPts();
+          const hitR = 14 / state.uvZoom;
+          for (const spec of CONTROL_POINTS_SPEC) {
+            const p = uvPts[spec.id];
+            if (Math.hypot(pt.x - p.u * TEX_SIZE, pt.y - p.v * TEX_SIZE) <= hitR) {
+              found = spec;
+              break;
+            }
+          }
+        }
+        const infoEl = document.getElementById('hoverPtInfo');
+        if (found) {
+          const p = getEffectiveUvPts()[found.id];
+          infoEl.textContent = `| ${found.label} (${p.u.toFixed(3)}, ${p.v.toFixed(3)})`;
+        } else {
+          infoEl.textContent = '';
+        }
+        if ((found ? found.id : null) !== state.hoverUvPtId) {
+          state.hoverUvPtId = found ? found.id : null;
+          renderMiddleUvPanel();
+        }
+      });
+
+      vp.addEventListener('pointerup', () => {
+        state.isPanningUv = false;
+        state.draggingUvPtId = null;
+        state.draggingCompareLine = false;
+      });
+
+      new ResizeObserver(fitUvView).observe(vp);
+
+      // 7) 导出纯净 1024×1024 PNG（无控制点、热力图或标尺叠加）
+      document.getElementById('exportPngBtn').addEventListener('click', () => {
+        const slot = state.activeSlot;
+        const link = document.createElement('a');
+        link.download = `sl_skin_${slot}_1024.png`;
+        link.href = state.finalTextures[slot].toDataURL('image/png');
+        link.click();
+        setStatus(`已导出纯净 1024×1024 ${slot.toUpperCase()} PNG`);
+      });
+    }
+
+    // =========================================================================
+    // 13. 启动入口（零示例照片，直接加载样板、MediaPipe 与 Ruth2 头部模型）
+    // =========================================================================
+    async function bootstrap() {
+      state.targetUvPts = createDefaultUvPts();
+      buildBuiltInTemplates();
+      initThreePreview();
+      bindEvents();
+      fitUvView();
+      bakeAllTextures();
+
+      await initMediaPipe();
+      tryAutoLoadRuth2Head();
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>
