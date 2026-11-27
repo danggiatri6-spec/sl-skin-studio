@@ -155,6 +155,14 @@
           </button>
         </div>
 
+        <div class="rounded-lg bg-slate-900/80 border border-sky-500/25 p-2 space-y-1">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-semibold text-sky-300">面部比例测量（相对脸高）</span>
+            <span class="text-[9px] text-slate-500">二维投影 · 非骨骼测量</span>
+          </div>
+          <div id="faceGeometryMetrics" class="grid grid-cols-2 gap-x-3 text-[10px]">上传正面照片后自动测量</div>
+        </div>
+
         <!-- 鼻翼宽度精确控制面板 -->
         <div class="rounded-lg bg-slate-900/90 border border-cyan-500/30 p-2 space-y-1.5">
           <div class="flex items-center justify-between text-[10px]">
@@ -944,6 +952,52 @@
       }
     }
 
+    // 面部比例测量：只报告二维投影比例，不把它解释为骨骼真实尺寸或三维深度。
+    function calculateFaceGeometryMetrics() {
+      const lm=state.photoLandmarks,pw=state.photoW,ph=state.photoH;
+      if(!lm||!pw||!ph)return null;
+      const p=i=>({x:lm[i].x*pw,y:lm[i].y*ph});
+      const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+      const top=p(10),chin=p(152),faceH=d(top,chin);
+      if(faceH<1)return null;
+      const width=(a,b)=>d(p(a),p(b))/faceH*100;
+      const mid=(a,b)=>({x:(p(a).x+p(b).x)/2,y:(p(a).y+p(b).y)/2});
+      const center=mid(234,454);
+      const asym=Math.abs((center.x-p(234).x)-(p(454).x-center.x))/faceH*100;
+      return {
+        faceHeight:faceH,
+        forehead:width(103,332),
+        cheek:width(234,454),
+        jaw:width(172,397),
+        eye:width(133,362),
+        nose:width(48,278),
+        mouth:width(61,291),
+        chinWidth:width(148,377),
+        jawToCheek:width(172,397)/Math.max(1,width(234,454))*100,
+        asymmetry:asym
+      };
+    }
+
+    function renderFaceGeometryMetrics() {
+      const el=document.getElementById('faceGeometryMetrics');
+      if(!el)return;
+      const m=calculateFaceGeometryMetrics();
+      if(!m){el.textContent='上传正面照片后自动测量';return;}
+      const pct=v=>v.toFixed(1)+'%';
+      el.innerHTML=[
+        ['脸部高度','基准 100%'],
+        ['额头宽度',pct(m.forehead)],
+        ['颧骨宽度',pct(m.cheek)],
+        ['下颌宽度',pct(m.jaw)],
+        ['下颌/颧骨',pct(m.jawToCheek)],
+        ['眼间距',pct(m.eye)],
+        ['鼻翼宽度',pct(m.nose)],
+        ['嘴宽',pct(m.mouth)],
+        ['下巴宽度',pct(m.chinWidth)],
+        ['左右宽度差',pct(m.asymmetry)]
+      ].map(([k,v])=>'<div class="flex justify-between gap-2 border-b border-slate-800/70 py-0.5"><span class="text-slate-400">'+k+'</span><span class="font-mono text-slate-200">'+v+'</span></div>').join('');
+    }
+
     // 从 MediaPipe 468 点中精准提取 24 个原照控制点
     // 关键修复：左右鼻翼取肉质鼻翼最外缘包络（综合 48/64/102/219 与 278/294/331/439），解决此前鼻翼偏窄/偏外问题
     function extractPhotoControlPoints(lms, pw, ph) {
@@ -1041,6 +1095,7 @@
       }
       state.photoLandmarks = lms;
       state.photoControlPts = extractPhotoControlPoints(lms, state.photoW, state.photoH);
+      renderFaceGeometryMetrics();
       buildPhotoFaceOvalMask();
     }
 
@@ -3168,6 +3223,7 @@
 
       state.photoCanvas = c;
       state.photoAnalysisCanvases = {};
+      const metricsEl=document.getElementById('faceGeometryMetrics'); if(metricsEl)metricsEl.textContent='正在检测面部关键点…';
       state.photoW = w;
       state.photoH = h;
       state.photoPixels = ctx.getImageData(0, 0, w, h).data;
