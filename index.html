@@ -322,6 +322,7 @@
           </select>
           <input id="aiTextureInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
           <button id="exportAiKitBtn" class="px-2 py-1 rounded bg-violet-900/70 hover:bg-violet-800 border border-violet-700 text-[10px] text-violet-100 cursor-pointer">导出 AI 工作包</button>
+          <button id="exportTopologyBtn" class="px-2 py-1 rounded bg-cyan-900/70 hover:bg-cyan-800 border border-cyan-700 text-[10px] text-cyan-100 cursor-pointer">导出头模拓扑分区</button>
           <button id="importAiTextureBtn" class="px-2 py-1 rounded bg-violet-900/70 hover:bg-violet-800 border border-violet-700 text-[10px] text-violet-100 cursor-pointer">导入 AI 结果</button>
           <button id="applyAiTextureBtn" disabled class="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-500 cursor-not-allowed">采用受限结果</button>
         </div>
@@ -642,6 +643,8 @@
         modelRoot: null,
         headTexture: null,
         headMaterials: [],
+        topologyRegionCanvas: makeCanvas(TEX_SIZE, TEX_SIZE),
+        topologyManifest: null,
         flipUvY: false
       }
     };
@@ -2697,10 +2700,106 @@
       // 自动解算正面朝向
       const autoYaw = detectFrontYawFromUV(wrapper);
       wrapper.rotation.y = THREE.MathUtils.degToRad(autoYaw);
+      // 在模型最终朝向确定后采集 UV 三角面与表面区域对应关系。
+      buildHeadUvTopology(wrapper);
 
       document.getElementById('threePlaceholder').classList.add('hidden');
       document.getElementById('modelInfoText').textContent = `${name} (${autoYaw}°)`;
       updateThreeHeadTexture();
+    }
+
+    // 从真实网格三角面生成 UV 拓扑分区参考图与逐三角面清单。
+    // 分区依据旋转后的世界坐标/法线，是辅助标注，不直接参与最终贴图融合。
+    function buildHeadUvTopology(root) {
+      root.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(root);
+      const size = new THREE.Vector3();
+      bounds.getSize(size);
+      const min = bounds.min;
+      const safeY = Math.max(size.y, 1e-6);
+      const safeX = Math.max(size.x, 1e-6);
+      const records = [];
+      const counts = {};
+      const canvas = state.three.topologyRegionCanvas;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0,0,TEX_SIZE,TEX_SIZE);
+      const colors = {
+        forehead:'#eab308', brow:'#f97316', nose:'#ef4444',
+        cheek_left:'#22c55e', cheek_right:'#06b6d4',
+        mouth:'#a855f7', chin:'#3b82f6', jaw:'#64748b',
+        side_or_back:'#334155'
+      };
+      const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3();
+      const edge1 = new THREE.Vector3(), edge2 = new THREE.Vector3(), normal = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      root.traverse(obj => {
+        if (!obj.isMesh || !obj.geometry) return;
+        const pos = obj.geometry.attributes.position;
+        const uv = obj.geometry.attributes.uv;
+        if (!pos || !uv) return;
+        const index = obj.geometry.index;
+        const triCount = Math.floor((index ? index.count : pos.count) / 3);
+        for (let t=0;t<triCount;t++) {
+          const ia=index?index.getX(t*3):t*3;
+          const ib=index?index.getX(t*3+1):t*3+1;
+          const ic=index?index.getX(t*3+2):t*3+2;
+          if (ia>=pos.count||ib>=pos.count||ic>=pos.count||ia>=uv.count||ib>=uv.count||ic>=uv.count) continue;
+          vA.fromBufferAttribute(pos,ia).applyMatrix4(obj.matrixWorld);
+          vB.fromBufferAttribute(pos,ib).applyMatrix4(obj.matrixWorld);
+          vC.fromBufferAttribute(pos,ic).applyMatrix4(obj.matrixWorld);
+          edge1.subVectors(vB,vA); edge2.subVectors(vC,vA);
+          normal.crossVectors(edge1,edge2);
+          if (normal.lengthSq()<1e-14) continue;
+          normal.normalize();
+          center.copy(vA).add(vB).add(vC).multiplyScalar(1/3);
+          const nx=(center.x-(min.x+size.x/2))/safeX;
+          const ny=(center.y-min.y)/safeY;
+          let region='side_or_back';
+          // +Z 是模型自动校正后的正脸方向；背面/侧面单独标记。
+          if (normal.z>0.16) {
+            if (ny>0.78) region='forehead';
+            else if (ny>0.66) region='brow';
+            else if (ny>0.46) region=Math.abs(nx)<0.17?'nose':(nx<0?'cheek_left':'cheek_right');
+            else if (ny>0.32) region='mouth';
+            else if (ny>0.20) region='chin';
+            else region='jaw';
+          }
+          counts[region]=(counts[region]||0)+1;
+          const ua=[uv.getX(ia),uv.getX(ib),uv.getX(ic)];
+          const va=[uv.getY(ia),uv.getY(ib),uv.getY(ic)];
+          if (ua.every(Number.isFinite)&&va.every(Number.isFinite)) {
+            ctx.beginPath();
+            ctx.moveTo(ua[0]*TEX_SIZE,(1-va[0])*TEX_SIZE);
+            ctx.lineTo(ua[1]*TEX_SIZE,(1-va[1])*TEX_SIZE);
+            ctx.lineTo(ua[2]*TEX_SIZE,(1-va[2])*TEX_SIZE);
+            ctx.closePath();
+            ctx.fillStyle=colors[region]||'#334155';
+            ctx.fill();
+            records.push({
+              mesh:obj.name||'mesh', triangle:t, region,
+              uv:[[ua[0],va[0]],[ua[1],va[1]],[ua[2],va[2]]],
+              center:[center.x,center.y,center.z],
+              normal:[normal.x,normal.y,normal.z]
+            });
+          }
+        }
+      });
+      state.three.topologyManifest={
+        schema:'sl-skin-studio-uv-topology-v1',
+        canvas:{width:TEX_SIZE,height:TEX_SIZE},
+        uvRasterConvention:'x=u*width; y=(1-v)*height; verify against the selected SL template before using for automated compositing',
+        frontDirection:'+Z after automatic yaw alignment',
+        segmentation:'Heuristic world-space bands and front-facing triangle normals; labels are guides, not verified semantic face segmentation',
+        counts, triangles:records
+      };
+      return state.three.topologyManifest;
+    }
+
+    function downloadJsonFile(data,name) {
+      const blob=new Blob([JSON.stringify(data)],{type:'application/json'});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a'); a.href=url; a.download=name; a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),2000);
     }
 
     function updateThreeHeadTexture() {
@@ -3046,6 +3145,18 @@
 
       const aiInput = document.getElementById('aiTextureInput');
       document.getElementById('importAiTextureBtn').addEventListener('click', () => aiInput.click());
+      document.getElementById('exportTopologyBtn').addEventListener('click', () => {
+        const manifest=state.three.topologyManifest;
+        if (!manifest || !manifest.triangles || !manifest.triangles.length) {
+          setStatus('请先加载带有 position 与 UV 的真实头模（DAE/GLB/GLTF）；OBJ 需包含 UV');
+          return;
+        }
+        const a=document.createElement('a');
+        a.href=state.three.topologyRegionCanvas.toDataURL('image/png');
+        a.download='07_head_uv_topology_regions_1024.png'; a.click();
+        setTimeout(()=>downloadJsonFile(manifest,'08_head_uv_topology_triangles.json'),180);
+        setStatus('已导出 UV 三角面分区图和拓扑清单；分区目前是几何启发式标注，需对照真实头模检查');
+      });
       aiInput.addEventListener('change', e => {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
