@@ -1,0 +1,30 @@
+# SL Skin Studio
+
+A browser-based skin photo-to-UV texture studio for Second Life and OpenSim.
+
+## Features
+
+- Import a front-facing portrait and detect facial landmarks with MediaPipe Face Landmarker.
+- Edit facial control points and tune UV alignment.
+- Preview texture output on a 3D head model with Three.js.
+- Inspect distortion and UV mask visualizations.
+- Export 1024 × 1024 PNG textures.
+
+## Run
+
+Open the GitHub Pages site in a modern desktop browser. The app loads MediaPipe, Three.js and model assets from public CDNs, so an internet connection is required for the first load.
+
+## Privacy
+
+Photo processing is performed in the browser. This static GitHub Pages site does not provide an application server or upload endpoint for portraits. Do not use browser extensions or modified copies that add upload behavior.
+
+## Important limitations
+
+- A single front-facing photo cannot reconstruct hidden areas such as the back of the head, ears' backs or scalp. Use a suitable base texture/template for those areas.
+- The current UV workflow is a visual texture-authoring aid; always test exported textures on the exact target avatar and viewer.
+- Different avatar heads can use different UV layouts. Do not assume one UV layout fits every SL/OpenSim head.
+- MediaPipe and Three.js are loaded from third-party CDNs.
+
+## License
+
+No license has been specified yet. All rights remain with their respective owners unless a license is added.
