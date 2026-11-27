@@ -317,6 +317,7 @@
             <option value="final" selected>查看：最终融合</option>
             <option value="base">查看：校色底图</option>
             <option value="mapped">查看：纯照片映射</option>
+            <option value="difference">查看：融合改变量热图</option>
           </select>
         </div>
 
@@ -574,6 +575,7 @@
       // 非破坏性纹理层：底图、纯照片映射层、最终融合层彼此独立
       syncedHeadBaseTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
       mappedFaceTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
+      blendDifferenceTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
       activeTextureView: 'final',
       finalTextures: {
         head: makeCanvas(TEX_SIZE, TEX_SIZE),
@@ -1898,6 +1900,7 @@
         const baseSrc = state.customHeadTemplate || state.baseTemplates.head;
         state.syncedHeadBaseTexture.getContext('2d').drawImage(baseSrc, 0, 0, TEX_SIZE, TEX_SIZE);
         state.mappedFaceTexture.getContext('2d').clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+        state.blendDifferenceTexture.getContext('2d').clearRect(0, 0, TEX_SIZE, TEX_SIZE);
         renderPhotoSpaceCanvas();
         renderMiddleUvPanel();
         updateThreeHeadTexture();
@@ -2069,10 +2072,36 @@
 
       state.finalTextures.head.getContext('2d').putImageData(outImg, 0, 0);
       cmpCtx.putImageData(cmpImg, 0, 0);
+      buildBlendDifferenceHeatmap(outImg.data, faceRgbBuf, uvMask);
 
       renderPhotoSpaceCanvas();
       renderMiddleUvPanel();
       updateThreeHeadTexture();
+    }
+
+    // 仅显示融合对照片层造成的颜色改变量；不参与导出与任何后续计算
+    function buildBlendDifferenceHeatmap(finalData, mappedData, mask) {
+      const canvas = state.blendDifferenceTexture;
+      const ctx = canvas.getContext('2d');
+      const img = ctx.createImageData(TEX_SIZE, TEX_SIZE);
+      const d = img.data;
+      for (let p = 0; p < mask.length; p++) {
+        const a = mask[p];
+        if (a < 0.02) continue;
+        const o = p * 4;
+        const delta = Math.sqrt(
+          (finalData[o] - mappedData[o]) ** 2 +
+          (finalData[o + 1] - mappedData[o + 1]) ** 2 +
+          (finalData[o + 2] - mappedData[o + 2]) ** 2
+        ) / 1.732;
+        // 蓝色=改变量低，黄色=中等，红色=改变量高
+        const t = clamp(delta / 48, 0, 1);
+        d[o] = Math.round(255 * clamp((t - 0.45) * 1.8, 0, 1));
+        d[o + 1] = Math.round(210 * (1 - Math.abs(t - 0.5) * 2));
+        d[o + 2] = Math.round(255 * (1 - t));
+        d[o + 3] = Math.round(a * 255);
+      }
+      ctx.putImageData(img, 0, 0);
     }
 
     function applyUvIslandPadding(rgba, mask, padPx, yStart, yEnd) {
@@ -2236,6 +2265,10 @@
         ctx.fillStyle = '#111827';
         ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
         ctx.drawImage(state.mappedFaceTexture, 0, 0);
+      } else if (slot === 'head' && state.activeTextureView === 'difference') {
+        ctx.fillStyle = '#111827';
+        ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
+        ctx.drawImage(state.blendDifferenceTexture, 0, 0);
       } else {
         ctx.drawImage(state.finalTextures[slot], 0, 0);
       }
