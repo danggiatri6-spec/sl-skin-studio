@@ -3121,11 +3121,16 @@
           gd.beginPath(); gd.arc(pt.u*TEX_SIZE,pt.v*TEX_SIZE,radius,0,Math.PI*2); gd.fill();
         }
         setTimeout(() => downloadCanvas(guard, '05_feature_anchor_protection_guide_1024.png'), 720);
+        if (state.three.topologyManifest && state.three.topologyManifest.triangles.length) {
+          setTimeout(() => downloadCanvas(state.three.topologyRegionCanvas, '07_head_uv_topology_regions_1024.png'), 900);
+          setTimeout(() => downloadJsonFile(state.three.topologyManifest, '08_head_uv_topology_triangles.json'), 1080);
+        }
         const prompt = [
           'SL Skin Studio — constrained UV texture repaint',
           'Canvas: 1024x1024 PNG. Keep the exact existing SL head UV layout.',
           'Use 01_sl_uv_base as immutable base; 02_mapped_face shows mapped face pixels; 03_current_final is the current composite.',
           '04_editable_face_mask alpha defines the only permitted repaint area. 05_feature_anchor_protection_guide white circles mark landmark neighborhoods that must remain unchanged.',
+          'If 07_head_uv_topology_regions and 08_head_uv_topology_triangles are supplied, use them only as approximate mesh-surface region guidance; do not assume the labels are perfect semantic segmentation.',
           'Improve ONLY skin surface appearance: pores, fine lines, subtle freckles, local skin tone continuity and soft transitions.',
           'Do NOT move, resize, redraw or reinterpret eyes, eyebrows, nose, lips/mouth, jaw contour or any facial landmark.',
           'Do NOT change UV island placement, scale, orientation, seams, alpha layout or canvas dimensions.',
