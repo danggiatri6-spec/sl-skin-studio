@@ -172,7 +172,7 @@
           <p class="text-[9px] leading-relaxed text-slate-500">数值仅表示同一张照片中模型估计的相对前后关系，受头部姿态和模型误差影响；不等于骨骼突出程度，不会修改 UV 或网格。真实网格形态控制需先确认加载模型包含可用 morph targets / blend shapes。</p>
         </div>
 
-<div class="rounded-lg bg-slate-900/90 border border-emerald-500/30 p-2 space-y-2"><div class="flex items-center justify-between"><span class="text-[10px] font-semibold text-emerald-300">真人参数 → SL Shape 自动生成</span><span class="text-[9px] text-slate-500">规则估算 · 可再编辑</span></div><div class="grid grid-cols-2 gap-2"><label class="text-[10px] text-slate-400">身高（cm）<input id="shapeHeightInput" type="number" min="120" max="230" step="1" value="170" class="mt-1 w-full rounded bg-slate-800 border border-slate-700 px-2 py-1.5 text-slate-100"/></label><label class="text-[10px] text-slate-400">体重（kg）<input id="shapeWeightInput" type="number" min="30" max="250" step="0.5" value="65" class="mt-1 w-full rounded bg-slate-800 border border-slate-700 px-2 py-1.5 text-slate-100"/></label></div><label class="block text-[10px] text-slate-400">SL Shape 骨架类型<select id="shapeGenderSelect" class="mt-1 w-full rounded bg-slate-800 border border-slate-700 px-2 py-1.5 text-slate-100"><option value="neutral">中性（不启用性别专属体型参数）</option><option value="male">男性</option><option value="female">女性</option></select></label><div id="shapeEstimateSummary" class="rounded bg-slate-950/70 p-2 text-[10px] text-slate-300">等待身高、体重与面部数据</div><div class="rounded bg-slate-900/80 border border-amber-700/40 p-2 space-y-1.5"><div class="text-[10px] font-semibold text-amber-300">Viewer 身高实测校准</div><p class="text-[9px] text-slate-400">将当前 Shape 导入 Viewer，使用同一测量方式测量地面到头顶的身高，再记录实测值。至少记录两个不同身高的样本才能拟合校准曲线；请始终使用同一 Viewer、同一 Avatar 形态和同一测量方法。</p><div class="flex gap-2 items-end"><label class="flex-1 text-[9px] text-slate-400">Viewer 实测身高（cm）<input id="shapeMeasuredHeightInput" type="number" min="100" max="250" step="0.1" placeholder="例如 173.4" class="mt-1 w-full rounded bg-slate-800 border border-slate-700 px-2 py-1.5 text-slate-100"/></label><button id="recordShapeCalibrationBtn" class="rounded bg-amber-700 hover:bg-amber-600 px-2 py-1.5 text-[9px] text-white">记录样本</button></div><div id="shapeCalibrationStatus" class="text-[9px] text-slate-400">尚无校准样本 · 当前使用初始身高映射</div><button id="clearShapeCalibrationBtn" class="text-[9px] text-slate-500 underline">清除本机校准数据</button></div><div class="flex gap-2"><button id="generateShapeBtn" class="flex-1 rounded bg-emerald-700 hover:bg-emerald-600 px-2 py-1.5 text-[10px] font-semibold text-white">生成 SL Shape</button><button id="downloadShapeBtn" disabled class="rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-40 px-2 py-1.5 text-[10px] text-white">下载 .xml</button></div><p class="text-[9px] leading-relaxed text-slate-500">体重只用于估算身体厚度/脂肪滑块，不能单独推断肌肉量或脂肪分布。身高映射是初始 slider 估值，须在 Viewer 校准实际厘米数。面部参数来自二维比例，不把相对 Z 当成真实骨骼尺寸。生成后建议在 Viewer 中微调。</p></div>
+<div class="rounded-lg bg-slate-900/90 border border-emerald-500/30 p-2 space-y-2"><div class="flex items-center justify-between"><span class="text-[10px] font-semibold text-emerald-300">真人参数 → SL Shape 自动生成</span><span class="text-[9px] text-slate-500">规则估算 · 可再编辑</span></div><div class="grid grid-cols-2 gap-2"><label class="text-[10px] text-slate-400">身高（cm）<input id="shapeHeightInput" type="number" min="120" max="230" step="1" value="170" class="mt-1 w-full rounded bg-slate-800 border border-slate-700 px-2 py-1.5 text-slate-100"/></label><label class="text-[10px] text-slate-400">体重（kg）<input id="shapeWeightInput" type="number" min="30" max="250" step="0.5" value="65" class="mt-1 w-full rounded bg-slate-800 border border-slate-700 px-2 py-1.5 text-slate-100"/></label></div><label class="block text-[10px] text-slate-400">SL Shape 骨架类型<select id="shapeGenderSelect" class="mt-1 w-full rounded bg-slate-800 border border-slate-700 px-2 py-1.5 text-slate-100"><option value="neutral">中性（不启用性别专属体型参数）</option><option value="male">男性</option><option value="female">女性</option></select></label><div id="shapeEstimateSummary" class="rounded bg-slate-950/70 p-2 text-[10px] text-slate-300">等待身高、体重与面部数据</div><div class="rounded bg-slate-900/80 border border-amber-700/40 p-2 space-y-1.5"><div class="text-[10px] font-semibold text-amber-300">Viewer 身高实测校准</div><p class="text-[9px] text-slate-400">将当前 Shape 导入 Viewer，使用同一测量方式测量地面到头顶的身高，再记录实测值。至少记录两个不同身高的样本才能拟合校准曲线；请始终使用同一 Viewer、同一 Avatar 形态和同一测量方法。</p><div class="flex gap-2 items-end"><label class="flex-1 text-[9px] text-slate-400">Viewer 实测身高（cm）<input id="shapeMeasuredHeightInput" type="number" min="100" max="250" step="0.1" placeholder="例如 173.4" class="mt-1 w-full rounded bg-slate-800 border border-slate-700 px-2 py-1.5 text-slate-100"/></label><button id="recordShapeCalibrationBtn" class="rounded bg-amber-700 hover:bg-amber-600 px-2 py-1.5 text-[9px] text-white">记录样本</button></div><div id="shapeCalibrationStatus" class="text-[9px] text-slate-400">尚无校准样本 · 当前使用初始身高映射</div><div id="shapeCalibrationSamples" class="space-y-1 max-h-36 overflow-y-auto"></div><div class="flex flex-wrap gap-3"><button id="exportShapeCalibrationBtn" class="text-[9px] text-cyan-300 underline">备份校准 JSON</button><label class="text-[9px] text-cyan-300 underline cursor-pointer">导入校准 JSON<input id="importShapeCalibrationInput" type="file" accept=".json,application/json" class="hidden"/></label><button id="clearShapeCalibrationBtn" class="text-[9px] text-slate-500 underline">清除本机校准数据</button></div></div><div class="flex gap-2"><button id="generateShapeBtn" class="flex-1 rounded bg-emerald-700 hover:bg-emerald-600 px-2 py-1.5 text-[10px] font-semibold text-white">生成 SL Shape</button><button id="downloadShapeBtn" disabled class="rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-40 px-2 py-1.5 text-[10px] text-white">下载 .xml</button></div><p class="text-[9px] leading-relaxed text-slate-500">体重只用于估算身体厚度/脂肪滑块，不能单独推断肌肉量或脂肪分布。身高映射是初始 slider 估值，须在 Viewer 校准实际厘米数。面部参数来自二维比例，不把相对 Z 当成真实骨骼尺寸。生成后建议在 Viewer 中微调。</p></div>
 
         <!-- 鼻翼宽度精确控制面板 -->
         <div class="rounded-lg bg-slate-900/90 border border-cyan-500/30 p-2 space-y-1.5">
@@ -1016,14 +1016,18 @@
     }
     function fitShapeHeightCalibration(samples) {
       if(!samples.length)return null;
-      if(samples.length===1)return {mode:'offset',sampleCount:1,param:samples[0].param,measuredCm:samples[0].measuredCm};
       const xs=samples.map(v=>v.param),ys=samples.map(v=>v.measuredCm);
+      if(samples.length===1)return {mode:'offset',sampleCount:1,param:xs[0],measuredCm:ys[0],mae:0,maxError:0,r2:null};
       const mx=xs.reduce((a,b)=>a+b,0)/xs.length,my=ys.reduce((a,b)=>a+b,0)/ys.length;
-      const denom=xs.reduce((a,x)=>a+(x-mx)*(x-mx),0);
-      if(denom<1e-8)return {mode:'offset',sampleCount:samples.length,param:samples[samples.length-1].param,measuredCm:samples[samples.length-1].measuredCm};
+      const denom=xs.reduce((a,x)=>a+(x-mx)*(x-mx),0),span=Math.max(...xs)-Math.min(...xs);
+      if(denom<1e-8||span<0.08)return {mode:'offset',sampleCount:samples.length,param:xs[xs.length-1],measuredCm:ys[ys.length-1],reason:'range',paramSpan:span};
       const slope=xs.reduce((a,x,i)=>a+(x-mx)*(ys[i]-my),0)/denom;
-      if(!Number.isFinite(slope)||slope<=0.01)return {mode:'offset',sampleCount:samples.length,param:samples[samples.length-1].param,measuredCm:samples[samples.length-1].measuredCm};
-      return {mode:'linear',sampleCount:samples.length,slope,intercept:my-slope*mx};
+      if(!Number.isFinite(slope)||slope<=0.01)return {mode:'offset',sampleCount:samples.length,param:xs[xs.length-1],measuredCm:ys[ys.length-1],reason:'slope',paramSpan:span};
+      const intercept=my-slope*mx,predicted=xs.map(x=>slope*x+intercept),errors=predicted.map((v,i)=>v-ys[i]);
+      const mae=errors.reduce((a,v)=>a+Math.abs(v),0)/errors.length,maxError=Math.max(...errors.map(Math.abs));
+      const total=ys.reduce((a,y)=>a+(y-my)*(y-my),0),residual=errors.reduce((a,v)=>a+v*v,0);
+      const r2=total>1e-8?1-residual/total:null;
+      return {mode:'linear',sampleCount:samples.length,slope,intercept,mae,maxError,r2,paramSpan:span,errors};
     }
     function calibratedShapeHeightParam(targetCm,rawParam) {
       const samples=getShapeHeightCalibrationSamples(),fit=fitShapeHeightCalibration(samples);
@@ -1034,9 +1038,15 @@
     }
     function renderShapeHeightCalibrationStatus() {
       const el=document.getElementById('shapeCalibrationStatus');if(!el)return;
-      const samples=getShapeHeightCalibrationSamples(),fit=fitShapeHeightCalibration(samples);
-      if(!samples.length){el.textContent='尚无校准样本 · 当前使用初始身高映射';return;}
-      el.textContent=samples.length+' 组实测样本 · '+(fit.mode==='linear'?'已启用线性校准曲线': '单点偏移校准（再增加一组可拟合曲线）')+' · 数据保存在本机浏览器';
+      const samples=getShapeHeightCalibrationSamples(),fit=fitShapeHeightCalibration(samples),list=document.getElementById('shapeCalibrationSamples');
+      if(!samples.length){el.textContent='尚无校准样本 · 当前使用初始身高映射 · 数据仅保存在本机';if(list)list.innerHTML='';return;}
+      if(fit.mode==='linear'){
+        const quality=fit.maxError>3?'误差偏大，请检查样本':fit.maxError>1.5?'误差需留意':'样本拟合较一致';
+        el.textContent=samples.length+' 组样本 · 线性拟合 · 平均绝对误差 '+fit.mae.toFixed(2)+' cm · 最大误差 '+fit.maxError.toFixed(2)+' cm · '+quality+' · R² '+(fit.r2===null?'—':fit.r2.toFixed(3));
+      }else{
+        el.textContent=samples.length+' 组样本 · 暂用单点偏移 · '+(fit.reason==='range'?'参数跨度不足（至少建议相差 0.08）':fit.reason==='slope'?'拟合斜率异常':'再增加不同身高样本')+' · 不应视为可靠曲线';
+      }
+      if(list)list.innerHTML=samples.map((v,i)=>'<div class="flex items-center justify-between gap-2 rounded bg-slate-950/70 px-2 py-1 text-[9px]"><span class="min-w-0 text-slate-300">#'+(i+1)+' 目标 '+Number(v.targetCm??0).toFixed(1)+' cm → 实测 '+v.measuredCm.toFixed(1)+' cm <span class="text-slate-500">| Height '+v.param.toFixed(3)+'</span>'+(fit.mode==='linear'&&fit.errors?' <span class="text-amber-300">残差 '+(fit.errors[i]>=0?'+':'')+fit.errors[i].toFixed(1)+' cm</span>':'')+'</span><button data-calibration-delete="'+i+'" class="shrink-0 text-rose-300 underline">删除</button></div>').join('');
     }
 
     function calculateGeneratedShape() {
@@ -3510,6 +3520,29 @@
         try{localStorage.setItem(SHAPE_HEIGHT_CALIBRATION_KEY,JSON.stringify(samples.slice(-20)));}
         catch(e){alert('浏览器无法保存校准数据，请检查本机存储空间或隐私设置。');return;}
         renderShapeHeightCalibrationStatus();
+      });
+      document.getElementById('shapeCalibrationSamples').addEventListener('click',e=>{
+        const btn=e.target.closest('[data-calibration-delete]');if(!btn)return;
+        const index=Number(btn.dataset.calibrationDelete),samples=getShapeHeightCalibrationSamples();
+        if(!Number.isInteger(index)||index<0||index>=samples.length)return;
+        samples.splice(index,1);localStorage.setItem(SHAPE_HEIGHT_CALIBRATION_KEY,JSON.stringify(samples));renderShapeHeightCalibrationStatus();
+      });
+      document.getElementById('exportShapeCalibrationBtn').addEventListener('click',()=>{
+        const payload={schema:'sl-skin-studio-height-calibration-v1',exportedAt:new Date().toISOString(),samples:getShapeHeightCalibrationSamples()};
+        const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+        a.href=url;a.download='sl-skin-studio-height-calibration.json';a.click();URL.revokeObjectURL(url);
+      });
+      document.getElementById('importShapeCalibrationInput').addEventListener('change',async e=>{
+        const file=e.target.files&&e.target.files[0];if(!file)return;
+        try{
+          const parsed=JSON.parse(await file.text()),incoming=Array.isArray(parsed)?parsed:parsed.samples;
+          if(!Array.isArray(incoming))throw new Error('格式不正确');
+          const valid=incoming.filter(v=>v&&Number.isFinite(v.param)&&v.param>=SL_SHAPE_PARAM_META[33].min&&v.param<=SL_SHAPE_PARAM_META[33].max&&Number.isFinite(v.measuredCm)&&v.measuredCm>=100&&v.measuredCm<=250).slice(-20);
+          if(!valid.length)throw new Error('没有有效样本');
+          const merged=[...getShapeHeightCalibrationSamples(),...valid].slice(-20);
+          localStorage.setItem(SHAPE_HEIGHT_CALIBRATION_KEY,JSON.stringify(merged));renderShapeHeightCalibrationStatus();
+          alert('已导入 '+valid.length+' 组有效样本；与本机数据合并后保留最近 20 组。');
+        }catch(err){alert('导入失败：'+err.message);}finally{e.target.value='';}
       });
       document.getElementById('clearShapeCalibrationBtn').addEventListener('click',()=>{
         if(!confirm('确定清除本机保存的所有身高校准样本？'))return;
