@@ -172,7 +172,7 @@
           <p class="text-[9px] leading-relaxed text-slate-500">数值仅表示同一张照片中模型估计的相对前后关系，受头部姿态和模型误差影响；不等于骨骼突出程度，不会修改 UV 或网格。真实网格形态控制需先确认加载模型包含可用 morph targets / blend shapes。</p>
         </div>
 
-<div class="rounded-lg bg-slate-900/90 border border-emerald-500/30 p-2 space-y-2"><div class="flex items-center justify-between"><span class="text-[10px] font-semibold text-emerald-300">真人参数 → SL Shape 自动生成</span><span class="text-[9px] text-slate-500">规则估算 · 可再编辑</span></div><div class="grid grid-cols-2 gap-2"><label class="text-[10px] text-slate-400">身高（cm）<input id="shapeHeightInput" type="number" min="120" max="230" step="1" value="170" class="mt-1 w-full rounded bg-slate-800 border border-slate-700 px-2 py-1.5 text-slate-100"/></label><label class="text-[10px] text-slate-400">体重（kg）<input id="shapeWeightInput" type="number" min="30" max="250" step="0.5" value="65" class="mt-1 w-full rounded bg-slate-800 border border-slate-700 px-2 py-1.5 text-slate-100"/></label></div><label class="block text-[10px] text-slate-400">SL Shape 骨架类型<select id="shapeGenderSelect" class="mt-1 w-full rounded bg-slate-800 border border-slate-700 px-2 py-1.5 text-slate-100"><option value="neutral">中性（不启用性别专属体型参数）</option><option value="male">男性</option><option value="female">女性</option></select></label><div id="shapeEstimateSummary" class="rounded bg-slate-950/70 p-2 text-[10px] text-slate-300">等待身高、体重与面部数据</div><div class="flex gap-2"><button id="generateShapeBtn" class="flex-1 rounded bg-emerald-700 hover:bg-emerald-600 px-2 py-1.5 text-[10px] font-semibold text-white">生成 SL Shape</button><button id="downloadShapeBtn" disabled class="rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-40 px-2 py-1.5 text-[10px] text-white">下载 .xml</button></div><p class="text-[9px] leading-relaxed text-slate-500">体重只用于估算身体厚度/脂肪滑块，不能单独推断肌肉量或脂肪分布。身高映射是初始 slider 估值，须在 Viewer 校准实际厘米数。面部参数来自二维比例，不把相对 Z 当成真实骨骼尺寸。生成后建议在 Viewer 中微调。</p></div>
+<div class="rounded-lg bg-slate-900/90 border border-emerald-500/30 p-2 space-y-2"><div class="flex items-center justify-between"><span class="text-[10px] font-semibold text-emerald-300">真人参数 → SL Shape 自动生成</span><span class="text-[9px] text-slate-500">规则估算 · 可再编辑</span></div><div class="grid grid-cols-2 gap-2"><label class="text-[10px] text-slate-400">身高（cm）<input id="shapeHeightInput" type="number" min="120" max="230" step="1" value="170" class="mt-1 w-full rounded bg-slate-800 border border-slate-700 px-2 py-1.5 text-slate-100"/></label><label class="text-[10px] text-slate-400">体重（kg）<input id="shapeWeightInput" type="number" min="30" max="250" step="0.5" value="65" class="mt-1 w-full rounded bg-slate-800 border border-slate-700 px-2 py-1.5 text-slate-100"/></label></div><label class="block text-[10px] text-slate-400">SL Shape 骨架类型<select id="shapeGenderSelect" class="mt-1 w-full rounded bg-slate-800 border border-slate-700 px-2 py-1.5 text-slate-100"><option value="neutral">中性（不启用性别专属体型参数）</option><option value="male">男性</option><option value="female">女性</option></select></label><div id="shapeEstimateSummary" class="rounded bg-slate-950/70 p-2 text-[10px] text-slate-300">等待身高、体重与面部数据</div><div class="rounded bg-slate-900/80 border border-amber-700/40 p-2 space-y-1.5"><div class="text-[10px] font-semibold text-amber-300">Viewer 身高实测校准</div><p class="text-[9px] text-slate-400">将当前 Shape 导入 Viewer，使用同一测量方式测量地面到头顶的身高，再记录实测值。至少两组样本才能拟合校准曲线。</p><div class="flex gap-2 items-end"><label class="flex-1 text-[9px] text-slate-400">Viewer 实测身高（cm）<input id="shapeMeasuredHeightInput" type="number" min="100" max="250" step="0.1" placeholder="例如 173.4" class="mt-1 w-full rounded bg-slate-800 border border-slate-700 px-2 py-1.5 text-slate-100"/></label><button id="recordShapeCalibrationBtn" class="rounded bg-amber-700 hover:bg-amber-600 px-2 py-1.5 text-[9px] text-white">记录样本</button></div><div id="shapeCalibrationStatus" class="text-[9px] text-slate-400">尚无校准样本 · 当前使用初始身高映射</div><button id="clearShapeCalibrationBtn" class="text-[9px] text-slate-500 underline">清除本机校准数据</button></div><div class="flex gap-2"><button id="generateShapeBtn" class="flex-1 rounded bg-emerald-700 hover:bg-emerald-600 px-2 py-1.5 text-[10px] font-semibold text-white">生成 SL Shape</button><button id="downloadShapeBtn" disabled class="rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-40 px-2 py-1.5 text-[10px] text-white">下载 .xml</button></div><p class="text-[9px] leading-relaxed text-slate-500">体重只用于估算身体厚度/脂肪滑块，不能单独推断肌肉量或脂肪分布。身高映射是初始 slider 估值，须在 Viewer 校准实际厘米数。面部参数来自二维比例，不把相对 Z 当成真实骨骼尺寸。生成后建议在 Viewer 中微调。</p></div>
 
         <!-- 鼻翼宽度精确控制面板 -->
         <div class="rounded-lg bg-slate-900/90 border border-cyan-500/30 p-2 space-y-1.5">
@@ -1007,6 +1007,38 @@
 
     function shapeValue(id,n) { const p=SL_SHAPE_PARAM_META[id]; return clamp(p.min+clamp(n,0,1)*(p.max-p.min),p.min,p.max); }
 
+    const SHAPE_HEIGHT_CALIBRATION_KEY='sl-skin-studio-height-calibration-v1';
+    function getShapeHeightCalibrationSamples() {
+      try {
+        const data=JSON.parse(localStorage.getItem(SHAPE_HEIGHT_CALIBRATION_KEY)||'[]');
+        return Array.isArray(data)?data.filter(v=>Number.isFinite(v.param)&&Number.isFinite(v.measuredCm)&&v.measuredCm>=100&&v.measuredCm<=250).slice(-20):[];
+      } catch(e) { return []; }
+    }
+    function fitShapeHeightCalibration(samples) {
+      if(!samples.length)return null;
+      if(samples.length===1)return {mode:'offset',sampleCount:1,param:samples[0].param,measuredCm:samples[0].measuredCm};
+      const xs=samples.map(v=>v.param),ys=samples.map(v=>v.measuredCm);
+      const mx=xs.reduce((a,b)=>a+b,0)/xs.length,my=ys.reduce((a,b)=>a+b,0)/ys.length;
+      const denom=xs.reduce((a,x)=>a+(x-mx)*(x-mx),0);
+      if(denom<1e-8)return {mode:'offset',sampleCount:samples.length,param:samples[samples.length-1].param,measuredCm:samples[samples.length-1].measuredCm};
+      const slope=xs.reduce((a,x,i)=>a+(x-mx)*(ys[i]-my),0)/denom;
+      if(!Number.isFinite(slope)||slope<=0.01)return {mode:'offset',sampleCount:samples.length,param:samples[samples.length-1].param,measuredCm:samples[samples.length-1].measuredCm};
+      return {mode:'linear',sampleCount:samples.length,slope,intercept:my-slope*mx};
+    }
+    function calibratedShapeHeightParam(targetCm,rawParam) {
+      const samples=getShapeHeightCalibrationSamples(),fit=fitShapeHeightCalibration(samples);
+      if(!fit)return {value:rawParam,mode:'none',sampleCount:0};
+      if(fit.mode==='linear')return {value:clamp((targetCm-fit.intercept)/fit.slope,SL_SHAPE_PARAM_META[33].min,SL_SHAPE_PARAM_META[33].max),mode:'linear',sampleCount:fit.sampleCount};
+      const nominalCmPerParam=55/(SL_SHAPE_PARAM_META[33].max-SL_SHAPE_PARAM_META[33].min);
+      return {value:clamp(rawParam+(targetCm-fit.measuredCm)/nominalCmPerParam,SL_SHAPE_PARAM_META[33].min,SL_SHAPE_PARAM_META[33].max),mode:'offset',sampleCount:fit.sampleCount};
+    }
+    function renderShapeHeightCalibrationStatus() {
+      const el=document.getElementById('shapeCalibrationStatus');if(!el)return;
+      const samples=getShapeHeightCalibrationSamples(),fit=fitShapeHeightCalibration(samples);
+      if(!samples.length){el.textContent='尚无校准样本 · 当前使用初始身高映射';return;}
+      el.textContent=samples.length+' 组实测样本 · '+(fit.mode==='linear'?'已启用线性校准曲线': '单点偏移校准（再增加一组可拟合曲线）')+' · 数据保存在本机浏览器';
+    }
+
     function calculateGeneratedShape() {
       const h=Number(document.getElementById('shapeHeightInput').value);
       const w=Number(document.getElementById('shapeWeightInput').value);
@@ -1017,7 +1049,9 @@
       // 先从 avatar_lad 元数据的真实 neutral default 初始化，避免把 0.5 误当成所有参数的中性值。
       for(const [id,meta] of Object.entries(SL_SHAPE_PARAM_META)) p[id]=meta.def;
       // 身高与 BMI 只给出极保守的初始先验；BMI 不推断体脂率或脂肪分布。
-      put(33,(h-150)/55); put(34,.5+(bmi-21.5)*.025);
+      const rawHeightParam=shapeValue(33,(h-150)/55);
+      const heightCalibration=calibratedShapeHeightParam(h,rawHeightParam);
+      p[33]=heightCalibration.value; put(34,.5+(bmi-21.5)*.025);
       // 其他体型参数保持官方 neutral default，交给用户按真实体态手动校正。
       const m=calculateFaceGeometryMetrics();
       if(m){
@@ -1028,7 +1062,7 @@
         put(17,.5+(m.jawToCheek/100-.82)*1.4);
         // 不再用下巴宽度冒充颧骨突出度；High Cheek Bones 保持 neutral。
       }
-      return {heightCm:h,weightKg:w,bmi:Number(bmi.toFixed(1)),gender,params:p,faceMetrics:m};
+      return {heightCm:h,weightKg:w,bmi:Number(bmi.toFixed(1)),gender,params:p,faceMetrics:m,heightCalibrationMode:heightCalibration.mode,heightCalibrationSamples:heightCalibration.sampleCount};
     }
 
     function renderGeneratedShapeSummary(profile) {
@@ -3466,6 +3500,21 @@
         document.getElementById('downloadShapeBtn').disabled=false;
       });
       document.getElementById('downloadShapeBtn').addEventListener('click',downloadGeneratedShape);
+      renderShapeHeightCalibrationStatus();
+      document.getElementById('recordShapeCalibrationBtn').addEventListener('click',()=>{
+        const profile=state.generatedShapeParams,measured=Number(document.getElementById('shapeMeasuredHeightInput').value);
+        if(!profile){alert('请先生成并导出当前 Shape，在 Viewer 中应用后再记录实测值。');return;}
+        if(!Number.isFinite(measured)||measured<100||measured>250){alert('请输入 100–250 cm 的有效实测身高。');return;}
+        const samples=getShapeHeightCalibrationSamples();
+        samples.push({param:Number(profile.params[33]),measuredCm:measured,targetCm:profile.heightCm,recordedAt:new Date().toISOString()});
+        try{localStorage.setItem(SHAPE_HEIGHT_CALIBRATION_KEY,JSON.stringify(samples.slice(-20)));}
+        catch(e){alert('浏览器无法保存校准数据，请检查本机存储空间或隐私设置。');return;}
+        renderShapeHeightCalibrationStatus();
+      });
+      document.getElementById('clearShapeCalibrationBtn').addEventListener('click',()=>{
+        if(!confirm('确定清除本机保存的所有身高校准样本？'))return;
+        localStorage.removeItem(SHAPE_HEIGHT_CALIBRATION_KEY);renderShapeHeightCalibrationStatus();
+      });
       document.getElementById('shapeEstimateSummary').addEventListener('input',e=>{
         const input=e.target.closest('[data-shape-param]');
         if(!input||!state.generatedShapeParams)return;
