@@ -816,35 +816,77 @@
       const img = ctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE);
       const d = img.data;
 
-      // 采样样板双颊中值肤色
-      let sumR = 0, sumG = 0, sumB = 0, cnt = 0;
+      // 多区域采样：每个锚点独立估计底图到目标肤色的 Lab 偏差。
+      // 头部使用空间连续的高斯校正场，避免一个全局色差把耳侧/额头/脸颊一起染成同一色调。
       const samplePts = isHead
-        ? [[250, 320], [774, 320], [512, 110], [280, 420], [744, 420]]
-        : [[512, 512], [350, 400], [674, 400]];
-      for (const [sx, sy] of samplePts) {
-        for (let dy = -8; dy <= 8; dy += 2) {
-          for (let dx = -8; dx <= 8; dx += 2) {
-            const idx = ((sy + dy) * TEX_SIZE + (sx + dx)) * 4;
+        ? [[250, 320, 190], [774, 320, 190], [512, 110, 210], [280, 420, 175], [744, 420, 175]]
+        : [[512, 512, 240], [350, 400, 240], [674, 400, 240]];
+      const tgtLab = rgbToLab(targetRgb[0], targetRgb[1], targetRgb[2]);
+      const anchors = [];
+      let globalR = 0, globalG = 0, globalB = 0, globalN = 0;
+
+      for (const [sx, sy, radius] of samplePts) {
+        let sumR = 0, sumG = 0, sumB = 0, cnt = 0;
+        for (let dy = -10; dy <= 10; dy += 2) {
+          for (let dx = -10; dx <= 10; dx += 2) {
+            const x = sx + dx, y = sy + dy;
+            if (x < 0 || y < 0 || x >= TEX_SIZE || y >= TEX_SIZE) continue;
+            if (isHead && isHeadProtectedPixel(x, y)) continue;
+            const idx = (y * TEX_SIZE + x) * 4;
             sumR += d[idx]; sumG += d[idx + 1]; sumB += d[idx + 2];
             cnt++;
           }
         }
+        if (!cnt) continue;
+        const lab = rgbToLab(sumR / cnt, sumG / cnt, sumB / cnt);
+        anchors.push({
+          x: sx, y: sy, radius,
+          delta: [
+            clamp(tgtLab[0] - lab[0], -18, 18),
+            clamp(tgtLab[1] - lab[1], -16, 16),
+            clamp(tgtLab[2] - lab[2], -16, 16)
+          ]
+        });
+        globalR += sumR; globalG += sumG; globalB += sumB; globalN += cnt;
       }
-      const tplLab = rgbToLab(sumR / cnt, sumG / cnt, sumB / cnt);
-      const tgtLab = rgbToLab(targetRgb[0], targetRgb[1], targetRgb[2]);
-      const dL = tgtLab[0] - tplLab[0];
-      const da = tgtLab[1] - tplLab[1];
-      const db = tgtLab[2] - tplLab[2];
+
+      if (!anchors.length) return out;
+      const globalLab = rgbToLab(globalR / globalN, globalG / globalN, globalB / globalN);
+      const globalDelta = [
+        clamp(tgtLab[0] - globalLab[0], -18, 18),
+        clamp(tgtLab[1] - globalLab[1], -16, 16),
+        clamp(tgtLab[2] - globalLab[2], -16, 16)
+      ];
 
       for (let y = 0; y < TEX_SIZE; y++) {
         for (let x = 0; x < TEX_SIZE; x++) {
           if (isHead && isHeadProtectedPixel(x, y)) continue;
           const idx = (y * TEX_SIZE + x) * 4;
+          let delta = globalDelta;
+          if (isHead) {
+            let wSum = 0, l = 0, aa = 0, bb = 0;
+            for (const anchor of anchors) {
+              const dx = x - anchor.x, dy = y - anchor.y;
+              const q = (dx * dx + dy * dy) / (2 * anchor.radius * anchor.radius);
+              const w = Math.exp(-q);
+              wSum += w;
+              l += anchor.delta[0] * w;
+              aa += anchor.delta[1] * w;
+              bb += anchor.delta[2] * w;
+            }
+            // 锚点影响随距离自然衰减；远离脸部采样区时回归温和的全局校正。
+            const localMix = clamp(wSum / 1.15, 0, 0.88);
+            delta = [
+              globalDelta[0] * (1 - localMix) + (l / Math.max(wSum, 1e-6)) * localMix,
+              globalDelta[1] * (1 - localMix) + (aa / Math.max(wSum, 1e-6)) * localMix,
+              globalDelta[2] * (1 - localMix) + (bb / Math.max(wSum, 1e-6)) * localMix
+            ];
+          }
           const lab = rgbToLab(d[idx], d[idx + 1], d[idx + 2]);
           const rgb = labToRgb(
-            clamp(lab[0] + dL, 5, 97),
-            clamp(lab[1] + da, -60, 60),
-            clamp(lab[2] + db, -60, 60)
+            clamp(lab[0] + delta[0], 5, 97),
+            clamp(lab[1] + delta[1], -60, 60),
+            clamp(lab[2] + delta[2], -60, 60)
           );
           d[idx] = rgb[0];
           d[idx + 1] = rgb[1];
