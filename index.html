@@ -313,6 +313,11 @@
           <button data-slot="head" class="slot-tab px-2.5 py-1 rounded-md font-medium bg-sky-500 text-slate-950 cursor-pointer">Head</button>
           <button data-slot="upper" class="slot-tab px-2.5 py-1 rounded-md font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">Upper</button>
           <button data-slot="lower" class="slot-tab px-2.5 py-1 rounded-md font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer">Lower</button>
+          <select id="textureViewSelect" title="仅影响画布检查视图，导出始终使用最终融合纹理" class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-[10px] text-slate-200">
+            <option value="final" selected>查看：最终融合</option>
+            <option value="base">查看：校色底图</option>
+            <option value="mapped">查看：纯照片映射</option>
+          </select>
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-300">
@@ -566,6 +571,10 @@
         lower: makeCanvas(TEX_SIZE, TEX_SIZE)
       },
       customHeadTemplate: null,
+      // 非破坏性纹理层：底图、纯照片映射层、最终融合层彼此独立
+      syncedHeadBaseTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
+      mappedFaceTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
+      activeTextureView: 'final',
       finalTextures: {
         head: makeCanvas(TEX_SIZE, TEX_SIZE),
         upper: makeCanvas(TEX_SIZE, TEX_SIZE),
@@ -1886,6 +1895,9 @@
           ctx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
           ctx.drawImage(src, 0, 0, TEX_SIZE, TEX_SIZE);
         }
+        const baseSrc = state.customHeadTemplate || state.baseTemplates.head;
+        state.syncedHeadBaseTexture.getContext('2d').drawImage(baseSrc, 0, 0, TEX_SIZE, TEX_SIZE);
+        state.mappedFaceTexture.getContext('2d').clearRect(0, 0, TEX_SIZE, TEX_SIZE);
         renderPhotoSpaceCanvas();
         renderMiddleUvPanel();
         updateThreeHeadTexture();
@@ -1906,6 +1918,10 @@
       // 2) 同步 Head 基底样板
       const headBaseSrc = state.customHeadTemplate || state.baseTemplates.head;
       const syncedHeadBase = syncTemplateCanvasToSkin(headBaseSrc, state.sampledSkinRgb, true);
+      // 保存独立底图快照；后续映射与融合不得回写该图层
+      const baseLayerCtx = state.syncedHeadBaseTexture.getContext('2d');
+      baseLayerCtx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+      baseLayerCtx.drawImage(syncedHeadBase, 0, 0);
       const baseImg = syncedHeadBase.getContext('2d').getImageData(0, 0, TEX_SIZE, TEX_SIZE);
       const outImg = new ImageData(new Uint8ClampedArray(baseImg.data), TEX_SIZE, TEX_SIZE);
       const outD = outImg.data;
@@ -2031,6 +2047,15 @@
           }
         }
       }
+
+      // 独立生成纯照片映射层：RGB 来自逆向采样，Alpha 来自 UV 面部蒙版
+      // 该层不包含底图颜色，也不经过融合算法，可单独检查 UV 对齐质量
+      const mappedImg = new ImageData(new Uint8ClampedArray(faceRgbBuf), TEX_SIZE, TEX_SIZE);
+      const mappedD = mappedImg.data;
+      for (let p = 0; p < uvMask.length; p++) mappedD[p * 4 + 3] = Math.round(clamp(uvMask[p], 0, 1) * 255);
+      const mappedCtx = state.mappedFaceTexture.getContext('2d');
+      mappedCtx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+      mappedCtx.putImageData(mappedImg, 0, 0);
 
       // 3.5) 边界肤色泊松弥合 + 双频多带无缝融合（彻底消除脸颊/额头/下颌过渡断层）
       if (state.seamlessBlend > 0.01) {
@@ -2204,7 +2229,16 @@
       const slot = state.activeSlot;
 
       ctx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
-      ctx.drawImage(state.finalTextures[slot], 0, 0);
+      if (slot === 'head' && state.activeTextureView === 'base') {
+        ctx.drawImage(state.syncedHeadBaseTexture, 0, 0);
+      } else if (slot === 'head' && state.activeTextureView === 'mapped') {
+        // 深色底便于观察透明蒙版边缘；照片映射层本身保持透明
+        ctx.fillStyle = '#111827';
+        ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
+        ctx.drawImage(state.mappedFaceTexture, 0, 0);
+      } else {
+        ctx.drawImage(state.finalTextures[slot], 0, 0);
+      }
 
       if (slot !== 'head') return;
 
@@ -2837,6 +2871,10 @@
         document.getElementById(id).addEventListener('change', renderMiddleUvPanel);
       });
       document.getElementById('heatmapModeSelect').addEventListener('change', renderMiddleUvPanel);
+      document.getElementById('textureViewSelect').addEventListener('change', e => {
+        state.activeTextureView = e.target.value;
+        renderMiddleUvPanel();
+      });
 
       document.getElementById('resetUvPtsBtn').addEventListener('click', () => {
         state.targetUvPts = createDefaultUvPts();
