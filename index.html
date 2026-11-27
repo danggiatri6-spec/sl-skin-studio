@@ -2293,6 +2293,23 @@
 
       const toC = (x, y) => [ox + x * scale, oy + y * scale];
 
+      // 真实脸部外轮廓：直接使用 MediaPipe FACE_OVAL 点，不用矩形框猜脸型。
+      if (state.photoLandmarks && document.getElementById('showPhotoLandmarksToggle').checked) {
+        ctx.save();
+        ctx.beginPath();
+        FACE_OVAL_INDICES.forEach((idx,i) => {
+          const p=state.photoLandmarks[idx]; if(!p)return;
+          const [x,y]=toC(p.x*state.photoW,p.y*state.photoH);
+          if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+        });
+        ctx.closePath();
+        ctx.strokeStyle='rgba(250,204,21,0.92)';
+        ctx.lineWidth=1.8;
+        ctx.setLineDash([5,3]);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // 逆向网格投影预览（每隔 2 格绘制，直观查看是否平滑无折叠）
       if (document.getElementById('showInverseGridToggle').checked && state.gridX) {
         ctx.save();
