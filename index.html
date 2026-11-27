@@ -1204,6 +1204,7 @@
       state.photoControlPts = extractPhotoControlPoints(lms, state.photoW, state.photoH);
       renderFaceGeometryMetrics();
       renderFacialDepthClues();
+      renderGeneratedShapeSummary(calculateGeneratedShape());
       buildPhotoFaceOvalMask();
     }
 
@@ -3444,6 +3445,20 @@
       document.getElementById('flipUvYToggle').addEventListener('change', e => {
         state.three.flipUvY = e.target.checked;
         updateThreeHeadTexture();
+      });
+
+      document.getElementById('generateShapeBtn').addEventListener('click',()=>{
+        const profile=calculateGeneratedShape();
+        if(!profile){renderGeneratedShapeSummary(null);return;}
+        state.generatedShapeParams=profile;renderGeneratedShapeSummary(profile);
+        document.getElementById('downloadShapeBtn').disabled=false;
+      });
+      document.getElementById('downloadShapeBtn').addEventListener('click',downloadGeneratedShape);
+      ['shapeHeightInput','shapeWeightInput','shapeGenderSelect'].forEach(id=>{
+        document.getElementById(id).addEventListener('input',()=>{
+          state.generatedShapeParams=null;document.getElementById('downloadShapeBtn').disabled=true;
+          renderGeneratedShapeSummary(calculateGeneratedShape());
+        });
       });
 
       // 4) 左栏参数滑块与开关
