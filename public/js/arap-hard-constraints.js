@@ -72,6 +72,22 @@ function buildEdges(triangles){
   }
   return [...map.values()];
 }
+function buildCotangentEdges(triangles,points){
+  const weights=new Map();
+  const add=(a,b,w)=>{
+    const i=Math.min(a,b),j=Math.max(a,b),key=i+':'+j;
+    weights.set(key,(weights.get(key)||0)+Math.max(0,w)*0.5);
+  };
+  for(const [a,b,c] of triangles){
+    const pa=points[a],pb=points[b],pc=points[c],area2=Math.abs(cross(pa,pb,pc));
+    if(area2<1e-12)throw new Error('Degenerate triangle in ARAP reference mesh');
+    const cotA=((pb[0]-pa[0])*(pc[0]-pa[0])+(pb[1]-pa[1])*(pc[1]-pa[1]))/area2;
+    const cotB=((pa[0]-pb[0])*(pc[0]-pb[0])+(pa[1]-pb[1])*(pc[1]-pb[1]))/area2;
+    const cotC=((pa[0]-pc[0])*(pb[0]-pc[0])+(pa[1]-pc[1])*(pb[1]-pc[1]))/area2;
+    add(b,c,cotA);add(c,a,cotB);add(a,b,cotC);
+  }
+  return [...weights.entries()].map(([key,w])=>[...key.split(':').map(Number),w]).filter(e=>e[2]>1e-8);
+}
 function rotate(v,c,s){return [c*v[0]-s*v[1],s*v[0]+c*v[1]];}
 function solveCg(diag,adj,rhs,fixedMask,maxIterations=800,tolerance=1e-9){
   const n=rhs.length,x=new Float64Array(n),r=new Float64Array(n),z=new Float64Array(n),p=new Float64Array(n),ap=new Float64Array(n);
@@ -106,7 +122,7 @@ function solveCg(diag,adj,rhs,fixedMask,maxIterations=800,tolerance=1e-9){
 
 export function solveHardConstrainedArap({vertices,triangles,anchors,iterations=12,tolerancePx=0.02}){
   if(!Array.isArray(vertices)||vertices.length<3)throw new TypeError('ARAP requires at least three vertices');
-  const n=vertices.length,edges=buildEdges(triangles),q=vertices.map(p=>[+p[0],+p[1]]);
+  const n=vertices.length,edges=buildCotangentEdges(triangles,vertices),q=vertices.map(p=>[+p[0],+p[1]]);
   if(q.some(p=>!p.every(Number.isFinite)))throw new TypeError('non-finite ARAP vertex');
   const fixedMask=new Uint8Array(n),fixedTargets=new Map();
   for(const a of anchors||[]){
@@ -123,12 +139,12 @@ export function solveHardConstrainedArap({vertices,triangles,anchors,iterations=
   const rotations=Array.from({length:n},()=>[1,0]);
   const solveAxis=(axis)=>{
     const rhs=new Float64Array(n);
-    for(const [i,j] of edges){
+    for(const [i,j,w] of edges){
       const [ci,si]=rotations[i],[cj,sj]=rotations[j];
       const dx=vertices[i][0]-vertices[j][0],dy=vertices[i][1]-vertices[j][1];
       const ri=rotate([dx,dy],ci,si),rj=rotate([dx,dy],cj,sj);
       const desired=(ri[axis]+rj[axis])*0.5;
-      rhs[i]+=desired;rhs[j]-=desired;
+      rhs[i]+=desired*w;rhs[j]-=desired*w;
       if(fixedMask[i])rhs[j]+=q[i][axis];
       if(fixedMask[j])rhs[i]+=q[j][axis];
     }
@@ -183,7 +199,7 @@ function solveDenseSystem(A,b){
 export function solveBilinearConstrainedArap({vertices,referenceVertices=vertices,triangles,anchors,boundary=[],iterations=10}){
   const n=vertices.length;
   if(!Array.isArray(referenceVertices)||referenceVertices.length!==n)throw new TypeError('reference mesh must match vertex count');
-  const q=vertices.map(p=>[+p[0],+p[1]]),edges=buildEdges(triangles);
+  const q=vertices.map(p=>[+p[0],+p[1]]),edges=buildCotangentEdges(triangles,vertices);
   const fixedMask=new Uint8Array(n),fixedValues=new Map();
   for(const a of boundary){
     if(!Number.isInteger(a.index)||a.index<0||a.index>=n||!Array.isArray(a.target))throw new TypeError('invalid ARAP boundary pin');
@@ -198,7 +214,7 @@ export function solveBilinearConstrainedArap({vertices,referenceVertices=vertice
   });
   if(!constraints.length)throw new Error('bilinear ARAP requires landmark constraints');
   const diag=new Float64Array(n),adj=Array.from({length:n},()=>[]),incident=Array.from({length:n},()=>[]);
-  for(const [i,j] of edges){diag[i]++;diag[j]++;adj[i].push([j,1]);adj[j].push([i,1]);incident[i].push(j);incident[j].push(i);}
+  for(const [i,j,w] of edges){diag[i]+=w;diag[j]+=w;adj[i].push([j,w]);adj[j].push([i,w]);incident[i].push([j,w]);incident[j].push([i,w]);}
   const invWeight=Float64Array.from(diag,(d,i)=>fixedMask[i]||d===0?0:1/d);
   const rotations=Array.from({length:n},()=>[1,0]);
   const projectAxis=axis=>{
@@ -217,11 +233,11 @@ export function solveBilinearConstrainedArap({vertices,referenceVertices=vertice
   };
   const solveAxis=axis=>{
     const rhs=new Float64Array(n);
-    for(const [i,j] of edges){
+    for(const [i,j,w] of edges){
       const [ci,si]=rotations[i],[cj,sj]=rotations[j];
       const ref=[vertices[i][0]-vertices[j][0],vertices[i][1]-vertices[j][1]];
       const ri=rotate(ref,ci,si),rj=rotate(ref,cj,sj),desired=(ri[axis]+rj[axis])*0.5;
-      rhs[i]+=desired;rhs[j]-=desired;
+      rhs[i]+=desired*w;rhs[j]-=desired*w;
       if(fixedMask[i])rhs[j]+=q[i][axis];
       if(fixedMask[j])rhs[i]+=q[j][axis];
     }
@@ -232,10 +248,10 @@ export function solveBilinearConstrainedArap({vertices,referenceVertices=vertice
   for(let iter=0;iter<iterations;iter++){
     for(let i=0;i<n;i++){
       let dot=0,cr=0;
-      for(const j of incident[i]){
+      for(const [j,w] of incident[i]){
         const px=vertices[i][0]-vertices[j][0],py=vertices[i][1]-vertices[j][1];
         const dx=q[i][0]-q[j][0],dy=q[i][1]-q[j][1];
-        dot+=px*dx+py*dy;cr+=px*dy-py*dx;
+        dot+=w*(px*dx+py*dy);cr+=w*(px*dy-py*dx);
       }
       const angle=Math.atan2(cr,dot);rotations[i]=[Math.cos(angle),Math.sin(angle)];
     }
