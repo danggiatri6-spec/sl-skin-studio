@@ -173,7 +173,7 @@ export function solveHardConstrainedArap({vertices,triangles,anchors,iterations=
   const signedAreas=triangles.map(([a,b,c])=>cross(q[a],q[b],q[c])*0.5);
   const referenceAreas=triangles.map(([a,b,c])=>cross(vertices[a],vertices[b],vertices[c])*0.5);
   const flippedTriangles=signedAreas.map((area,i)=>({index:i,area,referenceArea:referenceAreas[i]}))
-    .filter(x=>Math.abs(x.referenceArea)<1e-12||area*x.referenceArea<=0);
+    .filter(x=>Math.abs(x.referenceArea)<1e-12||x.area*x.referenceArea<=0);
   return {vertices:q,iterations,residuals,maxAnchorErrorPx,flippedTriangles,foldFree:flippedTriangles.length===0&&maxAnchorErrorPx<=tolerancePx};
 }
 
@@ -268,7 +268,7 @@ export function solveBilinearConstrainedArap({vertices,referenceVertices=vertice
   const signedAreas=triangles.map(([a,b,c])=>cross(q[a],q[b],q[c])*0.5);
   const referenceAreas=triangles.map(([a,b,c])=>cross(referenceVertices[a],referenceVertices[b],referenceVertices[c])*0.5);
   const flippedTriangles=signedAreas.map((area,i)=>({index:i,area,referenceArea:referenceAreas[i]}))
-    .filter(x=>Math.abs(x.referenceArea)<1e-12||area*x.referenceArea<=0);
+    .filter(x=>Math.abs(x.referenceArea)<1e-12||x.area*x.referenceArea<=0);
   return {vertices:q,residuals,maxAnchorErrorPx:Math.max(0,...residuals.map(r=>r.errorPx)),flippedTriangles,foldFree:flippedTriangles.length===0};
 }
 
