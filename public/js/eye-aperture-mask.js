@@ -81,11 +81,15 @@ export function getClassicEyeAperturePolygons(textureSize = 1024, uvPts = null, 
   const samplesPerSegment = smoothness * 2;
   // The six editable UV handles per eye define the aperture directly. This makes
   // the black fill follow the exact points the user placed on the base texture.
+  // Trace both eyelids independently: outer corner -> upper arc -> inner corner
+  // -> lower arc -> outer corner. A single lower-lid point creates a triangular aperture.
   const leftContour = uvPts ? [
-    uvPts.eyeLO, uvPts.eyeLT2, uvPts.eyeLT, uvPts.eyeLT1, uvPts.eyeLI, uvPts.eyeLB
+    uvPts.eyeLO, uvPts.eyeLT2, uvPts.eyeLT, uvPts.eyeLT1, uvPts.eyeLI,
+    uvPts.eyeLL2, uvPts.eyeLB, uvPts.eyeLL1
   ].filter(Boolean) : CLASSIC_LEFT_EYE_UV;
   const rightContour = uvPts ? [
-    uvPts.eyeRI, uvPts.eyeRT1, uvPts.eyeRT, uvPts.eyeRT2, uvPts.eyeRO, uvPts.eyeRB
+    uvPts.eyeRI, uvPts.eyeRLI, uvPts.eyeRB, uvPts.eyeRLO, uvPts.eyeRO,
+    uvPts.eyeRT2, uvPts.eyeRT, uvPts.eyeRT1
   ].filter(Boolean) : CLASSIC_RIGHT_EYE_UV;
   if (leftContour.length < 4 || rightContour.length < 4) {
     throw new Error('Eye aperture requires at least four UV control points per eye');
