@@ -4162,73 +4162,72 @@
         renderMiddleUvPanel();
       });
 
-      // AI UV 工作包：导出参考图与约束说明；公开前端不内嵌模型密钥/API。
+      // 极简 AI 工作包：只导出一张源照片和一份包含全部约束的 Prompt。
+      // UV 控制点/距离数据嵌入 Prompt，不再让用户管理中间贴图或 JSON。
       document.getElementById('exportAiKitBtn').addEventListener('click', () => {
-        if (!state.photoPixels) {
-          setStatus('请先上传照片并完成 UV 映射，再导出 AI 工作包');
+        if (!state.photoCanvas || !state.photoPixels) {
+          setStatus('请先上传照片并完成脸部识别，再导出 AI 工作包');
           return;
         }
-        const downloadCanvas = (canvas, name) => {
+        const downloadBlob = (blob, name) => {
+          const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
-          a.download = name; a.href = canvas.toDataURL('image/png'); a.click();
+          a.href = url; a.download = name; a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1800);
         };
-        downloadCanvas(state.syncedHeadBaseTexture, '01_sl_uv_base_1024.png');
-        setTimeout(() => downloadCanvas(state.mappedFaceTexture, '02_mapped_face_1024.png'), 180);
-        setTimeout(() => downloadCanvas(state.finalTextures.head, '03_current_final_1024.png'), 360);
+        const photoBlob = canvas => new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
         const points = getEffectiveUvPts();
         const controlMetrics = calculateControlPointPixelMetrics();
-        if (controlMetrics) setTimeout(() => downloadJsonFile(controlMetrics, '10_control_point_pixel_distances_1024.json'), 1440);
-        const editableMask = makeCanvas(TEX_SIZE, TEX_SIZE);
-        const emCtx = editableMask.getContext('2d');
-        const emImg = emCtx.createImageData(TEX_SIZE, TEX_SIZE);
-        for (let i=0;i<state.independentUvMaskData.length;i++) {
-          const alpha=Math.round(clamp(state.independentUvMaskData[i],0,1)*255), o=i*4;
-          emImg.data[o]=255; emImg.data[o+1]=255; emImg.data[o+2]=255; emImg.data[o+3]=alpha;
-        }
-        emCtx.putImageData(emImg,0,0);
-        setTimeout(() => downloadCanvas(editableMask, '04_editable_face_mask_1024.png'), 540);
-        const guard = makeCanvas(TEX_SIZE, TEX_SIZE);
-        const gd = guard.getContext('2d');
-        gd.fillStyle='#000'; gd.fillRect(0,0,TEX_SIZE,TEX_SIZE);
-        gd.fillStyle='#fff';
-        for (const spec of CONTROL_POINTS_SPEC) {
-          const pt=points[spec.id];
-          const radius=spec.group==='eye'?25:spec.group==='nose'?27:spec.group==='mouth'?25:spec.group==='brow'?19:22;
-          gd.beginPath(); gd.arc(pt.u*TEX_SIZE,pt.v*TEX_SIZE,radius,0,Math.PI*2); gd.fill();
-        }
-        setTimeout(() => downloadCanvas(guard, '05_feature_anchor_protection_guide_1024.png'), 720);
-        if (state.three.topologyManifest && state.three.topologyManifest.triangles.length) {
-          setTimeout(() => downloadCanvas(state.three.topologyRegionCanvas, '07_head_uv_topology_regions_1024.png'), 900);
-          setTimeout(() => downloadJsonFile(state.three.topologyManifest, '08_head_uv_topology_triangles.json'), 1080);
-          setTimeout(() => downloadCanvas(state.three.topologyGeodesicCanvas, '09_head_geodesic_landmark_regions_1024.png'), 1260);
-        }
         const prompt = [
-          'SL Skin Studio — constrained UV texture repaint',
-          'Canvas: 1024x1024 PNG. Keep the exact existing SL head UV layout.',
-          'Use 01_sl_uv_base as immutable base; 02_mapped_face shows mapped face pixels; 03_current_final is the current composite.',
-          '04_editable_face_mask alpha defines the only permitted repaint area. 05_feature_anchor_protection_guide white circles mark landmark neighborhoods that must remain unchanged.',
-          'If 07_head_uv_topology_regions, 08_head_uv_topology_triangles and 09_head_geodesic_landmark_regions are supplied, use them only as approximate mesh-surface guidance; do not assume perfect semantic segmentation. The JSON includes 3D edge adjacency welded across UV seams and per-feature-group geodesic distances. The geodesic PNG visualizes nearest landmark-group regions; it is a surface-distance guide, not verified anatomical segmentation. Check the geodesic seed UV errors and unmappedControlPoints before trusting the regions.',
-          'Improve ONLY skin surface appearance: pores, fine lines, subtle freckles, local skin tone continuity and soft transitions.',
-          'Do NOT move, resize, redraw or reinterpret eyes, eyebrows, nose, lips/mouth, jaw contour or any facial landmark.',
-          'Do NOT change UV island placement, scale, orientation, seams, alpha layout or canvas dimensions.',
-          'Return one full 1024x1024 PNG in the same UV coordinates. Preserve all pixels outside the editable mask exactly and preserve all white protection-guide regions exactly.',
-          'The application will apply the result only inside its own face mask, preserve alpha, clamp per-channel changes and restore feature-anchor neighborhoods. This reduces risk but is not a substitute for visual inspection.',
+          'SL SKIN STUDIO — AI CLASSIC AVATAR SKIN GENERATION PROMPT',
           '',
-          'UV landmark coordinates (normalized 0..1):',
+          'INPUT: The accompanying reference_photo.png is the ONLY image input. It is a real human frontal face reference. Use it as the identity, facial anatomy, skin tone and feature reference.',
+          '',
+          'TASK:',
+          'Create a finished 1024 × 1024 PNG texture for the HEAD of the CLASSIC / LEGACY Second Life and OpenSim system avatar. This is NOT a mesh head, NOT a Bento mesh head, NOT a VRChat texture and NOT a generic portrait.',
+          'Generate the complete native classic-avatar head skin texture in the established Second Life classic head UV layout. The output must be a UV texture atlas, NOT a front-facing face portrait.',
+          '',
+          'STRICT OUTPUT:',
+          '- Exactly 1024 × 1024 pixels, PNG.',
+          '- Preserve the native classic SL head UV island layout, orientation, scale, seams and placement. Do not invent, rotate, mirror, move, resize or rearrange UV islands.',
+          '- Return only the finished texture image. Do not add a background, border, labels, grid, text, watermark, mockup or 3D render.',
+          '- If the exact classic SL head UV layout is not known with confidence, do not fabricate a generic UV map. Preserve the supplied landmark coordinate constraints and prioritize correct facial placement.',
+          '',
+          'FACE IDENTITY AND ANATOMY:',
+          '- Preserve the person’s recognizable identity, age characteristics, face shape, facial proportions and natural asymmetry.',
+          '- Preserve eye spacing and shape, eyebrow position, nose bridge and nostril width, mouth width, lip shape, chin and jaw proportions.',
+          '- Do not beautify, rejuvenate, feminize/masculinize, stylize or change ethnicity.',
+          '- Reconstruct only texture information that is not visible in the photo conservatively. Do not invent distinctive marks or alter anatomy.',
+          '',
+          'SKIN SHADING AND MATERIAL:',
+          '- Create realistic skin color continuity across UV seams and between forehead, temples, cheeks, nose, lips, chin and neck transition areas.',
+          '- Add subtle pores, fine skin grain and natural age-appropriate detail. Avoid exaggerated pores, plastic skin, waxy smoothing, makeup-like airbrushing or oversharpening.',
+          '- Preserve believable facial lighting. Convert the photo lighting into coherent skin albedo; do not paint hard cast shadows or photographic background into the texture.',
+          '- Keep hair, hairstyle, ears/background clutter, clothing and scene background OUT of the skin texture. Do not paint hair strands over the forehead or temples. Hair itself belongs to avatar hair assets, not the skin texture.',
+          '- Blend the outer facial skin boundaries softly and naturally without halos, rectangular photo edges, hard cutout borders or color contamination.',
+          '',
+          'UV LANDMARKS — normalized coordinates (0..1; origin and axes follow the target UV image):',
           JSON.stringify(points, null, 2),
-          'QUANTITATIVE GEOMETRY CONSTRAINTS — mandatory: the JSON block below is generated from the current detected/edited landmarks and effective UV control points. Treat photo coordinates and UV coordinates as fixed anchors. Do not translate, rotate, scale, warp, redraw or beautify any facial feature. Keep the relative spacing and widths of eye corners, nose wings, mouth corners and face outline unchanged. Repaint texture color/detail only; no geometric resampling around eyes/nose/mouth. The 05 protection guide is a no-edit region; the app also restores these pixels after import.',
-          'Distance interpretation: sourcePhotoPx is measured in original photo pixels; source1024Px uses aspect-preserving contain-fit coordinates; targetUv1024Px is UV pixel distance. scaleRatio is a raw photo-to-UV scale and is NOT a target value of 1. relativeScale is normalized by the median scale of all control-point pairs and is diagnostic only, NOT a permission to change proportions. worstPairs identify pairs requiring human review, not AI correction. Never infer millimetres or 3D anatomy from these 2D values.',
-          'If any instruction conflicts, preserve the supplied UV landmark coordinates, current final texture geometry and feature protection guide. Do not invent missing landmarks. Return the same 1024x1024 UV canvas without shifting islands or changing alpha.',
           '',
-          'EMBEDDED CONTROL-POINT DISTANCE CONSTRAINT DATA (same data also exported as 10_control_point_pixel_distances_1024.json):',
+          'QUANTITATIVE FEATURE SPACING — mandatory reference data:',
+          'The following distances were measured from the currently aligned source-photo landmarks and their target UV control points. Treat them as fixed relative-proportion constraints. Do not move, resize, rotate, warp or redraw the facial features to make the face more attractive. Distances are pixel-space measurements, not millimetres or 3D anatomy.',
           JSON.stringify(controlMetrics, null, 2),
-        ].join('\n');
-        const blob = new Blob([prompt], {type:'text/plain;charset=utf-8'});
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url; a.download = '06_AI_repaint_instructions.txt'; a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1500);
-        setStatus('已导出 UV 参考图、控制点像素距离 JSON 和 AI 约束说明；请让 AI 返回同坐标 1024×1024 PNG');
+          '',
+          'FINAL VALIDATION:',
+          '- The result must be a usable classic Second Life / OpenSim system-avatar HEAD skin texture, not a portrait image.',
+          '- Keep the supplied facial feature positions and relative distances consistent.',
+          '- No background, no hair, no clothes, no photo frame, no labels, no additional files.',
+          '- Output one 1024 × 1024 PNG only.'
+        ].join('\\n');
+        Promise.resolve(photoBlob(state.photoCanvas)).then(blob => {
+          if (!blob) throw new Error('照片 PNG 编码失败');
+          downloadBlob(blob, 'reference_photo.png');
+          downloadBlob(new Blob([prompt], {type:'text/plain;charset=utf-8'}), 'PROMPT.txt');
+          setStatus('AI 工作包已导出：仅包含 reference_photo.png 和 PROMPT.txt');
+        }).catch(err => {
+          console.error('AI 工作包导出失败:', err);
+          setStatus('导出失败：' + (err?.message || '无法生成照片文件'));
+        });
       });
 
       // AI 候选约束审计：区分五官保护区、允许编辑区与蒙版外区域的像素改动。
