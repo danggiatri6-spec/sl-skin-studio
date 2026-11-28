@@ -37,14 +37,6 @@
       background-position: 0 0, 0 10px, 10px -10px, -10px 0;
     }
   </style>
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
-      }
-    }
-  </script>
   <meta name="description" content="Browser-based Second Life and OpenSim skin texture studio. Local photo processing, UV editing, 3D preview and PNG export." />
 </head>
 <body class="flex flex-col h-screen w-screen bg-slate-950 text-slate-200 select-none">
@@ -445,81 +437,12 @@
       </div>
     </section>
 
-    <!-- 右栏：Three.js 真实 3D 模型 PBR 预览 -->
-    <aside class="w-full lg:w-[300px] xl:w-[340px] h-[280px] lg:h-auto shrink-0 bg-slate-900/90 border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col">
-      <div class="shrink-0 px-3 py-2 border-b border-slate-800 flex items-center justify-between gap-2">
-        <div class="text-xs font-semibold text-slate-200">3D 真实模型预览</div>
-        <div class="flex items-center gap-1.5">
-          <button id="retryNativeHeadBtn" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-emerald-300 cursor-pointer">
-            加载原生 SL 头模
-          </button>
-          <label class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-sky-300 cursor-pointer">
-            导入模型
-            <input id="modelFileInput" type="file" accept=".llm,.dae,.glb,.gltf,.obj,.fbx" class="hidden" />
-          </label>
-        </div>
-      </div>
-
-      <div id="threeContainer" class="flex-1 min-h-0 relative bg-slate-950 overflow-hidden">
-        <div id="threePlaceholder" class="absolute inset-0 flex flex-col items-center justify-center p-4 text-center pointer-events-none z-10">
-          <div class="text-xs font-semibold text-slate-300 mb-1">正在加载 Second Life 原生经典 Avatar 完整身体...</div>
-          <div id="threeStatusText" class="text-[10px] text-slate-400 leading-relaxed max-w-[240px]">
-            内置模型由官方 avatar_head.llm、avatar_upper_body.llm、avatar_lower_body.llm 组成（经典原生 Avatar）。也可导入 .llm / .obj / .dae / .glb / .gltf / .fbx。
-          </div>
-        </div>
-      </div>
-
-      <div class="shrink-0 p-2 border-t border-slate-800 bg-slate-900/95 space-y-1.5 text-[10px]">
-        <div class="flex items-center justify-between gap-1">
-          <span class="text-slate-400">模型朝向:</span>
-          <div class="flex items-center gap-1">
-            <button data-yaw="0" class="yaw-btn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">0°</button>
-            <button data-yaw="90" class="yaw-btn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">+90°</button>
-            <button data-yaw="-90" class="yaw-btn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">-90°</button>
-            <button data-yaw="180" class="yaw-btn px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">180°</button>
-          </div>
-        </div>
-        <div class="flex items-center justify-between text-slate-300">
-          <label class="flex items-center gap-1 cursor-pointer">
-            <input id="flipUvYToggle" type="checkbox" class="rounded accent-sky-400" />
-            <span>翻转模型 UV-Y</span>
-          </label>
-          <span id="modelInfoText" class="text-slate-400 font-mono truncate max-w-[150px]">未加载网格</span>
-        </div>
-      </div>
-      <div class="shrink-0 p-2 border-t border-violet-500/30 bg-slate-950/95 space-y-2 text-[10px]">
-        <div class="flex items-center justify-between">
-          <span class="font-semibold text-violet-300">Blender 几何分析桥接</span>
-          <span id="blenderGeometryStatus" class="text-slate-500">未导入分析数据</span>
-        </div>
-        <div class="grid grid-cols-2 gap-1.5">
-          <button id="exportBlenderInputBtn" class="rounded bg-violet-700 hover:bg-violet-600 px-2 py-1.5 text-white disabled:opacity-40" disabled>导出 Blender 输入 JSON</button>
-          <label class="rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2 py-1.5 text-center text-violet-200 cursor-pointer">导入 Blender 结果
-            <input id="blenderResultInput" type="file" accept=".json,application/json" class="hidden" />
-          </label>
-        </div>
-        <button id="bakeCurrentViewBtn" class="w-full rounded bg-sky-700 hover:bg-sky-600 px-2 py-1.5 text-white disabled:opacity-40" disabled>当前 3D 视角投影到原生 UV（诊断）</button>
-        <button id="downloadUvProjectionBtn" class="w-full rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2 py-1.5 text-sky-200 disabled:opacity-40" disabled>导出 UV 投影测试图 PNG</button>
-        <canvas id="blenderUvPreview" width="256" height="256" class="hidden w-full max-h-36 object-contain rounded border border-slate-800 bg-slate-950"></canvas>
-        <div id="blenderGeometryMetrics" class="text-slate-400 leading-relaxed">加载官方头模后可导出顶点、三角面和原生 UV；可选运行当前视角诊断回投。主流程仍是一张正面照片生成 Face Skin，不需要侧面照片。</div>
-        <p class="text-[9px] text-slate-500 leading-relaxed">Blender 在开发/预处理端运行，不在浏览器中运行。这里的 3D 回投只检查当前头模与 UV 的对应关系，不要求侧面照片，也不代表 AI 皮肤已完成验证；不会自动改动皮肤贴图。</p>
-      </div>
-    </aside>
   </main>
 
   <script type="module">
-    import * as THREE from 'three';
-    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-    import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js';
-    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-    import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
-    import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-    import { validateBlenderGeometry, buildUvCoverageCanvas, makeBlenderInput } from './public/js/blender-geometry.js';
     import { fitWeightedTPSResidual } from './public/js/photo-uv-mapping.js';
-    import { parseLindenBinaryMeshData } from './public/js/llm-parser.js';
     import { drawClassicEyeAperturePath } from './public/js/eye-aperture-mask.js';
     import { loadImageFile } from './public/js/image-loader.js';
-    import { bakeVisibleMeshViewToUv } from './public/js/three-uv-bake.js';
 
     // 过滤 MediaPipe TFLite WASM 发往 stderr 的无害 INFO 日志
     const _origConsoleError = console.error.bind(console);
@@ -751,21 +674,7 @@
       lastMouseX: 0,
       lastMouseY: 0,
 
-      // Three.js 真实 3D 预览状态
-      three: {
-        scene: null,
-        camera: null,
-        renderer: null,
-        controls: null,
-        modelRoot: null,
-        headTexture: null,
-        headMaterials: [],
-        topologyRegionCanvas: makeCanvas(TEX_SIZE, TEX_SIZE),
-        topologyGeodesicCanvas: makeCanvas(TEX_SIZE, TEX_SIZE),
-        topologyManifest: null,
-        lastUvProjectionCanvas: null,
-        flipUvY: false
-      }
+
     };
 
     const UV_DEFAULT_STORAGE_KEY = 'sl-skin-studio-uv-control-points-v1';
@@ -4588,35 +4497,7 @@
         bakeAllTextures();
       });
 
-      // 3) 模型上传、拖放与 Ruth2 重试
-      document.getElementById('retryNativeHeadBtn').addEventListener('click', tryAutoLoadNativeHead);
-      document.getElementById('modelFileInput').addEventListener('change', e => {
-        if (e.target.files[0]) handleLocalModelFile(e.target.files[0]);
-      });
-      document.getElementById('exportBlenderInputBtn').addEventListener('click', exportBlenderInput);
-      document.getElementById('bakeCurrentViewBtn').addEventListener('click', runCurrentViewUvProjection);
-      document.getElementById('downloadUvProjectionBtn').addEventListener('click', downloadUvProjectionTest);
-      document.getElementById('blenderResultInput').addEventListener('change', e => {
-        if (e.target.files[0]) importBlenderResult(e.target.files[0]);
-        e.target.value = '';
-      });
-      const threeBox = document.getElementById('threeContainer');
-      threeBox.addEventListener('dragover', e => e.preventDefault());
-      threeBox.addEventListener('drop', e => {
-        e.preventDefault();
-        if (e.dataTransfer.files[0]) handleLocalModelFile(e.dataTransfer.files[0]);
-      });
-
-      document.querySelectorAll('.yaw-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const deg = Number(btn.dataset.yaw);
-          if (state.three.modelRoot) state.three.modelRoot.rotation.y = THREE.MathUtils.degToRad(deg);
-        });
-      });
-      document.getElementById('flipUvYToggle').addEventListener('change', e => {
-        state.three.flipUvY = e.target.checked;
-        updateThreeHeadTexture();
-      });
+      // 3D 头模预览与 Blender 桥接已移除；主流程只使用 2D 照片和原生 UV。
 
       document.getElementById('generateShapeBtn').addEventListener('click',()=>{
         const profile=calculateGeneratedShape();
@@ -5375,14 +5256,7 @@
         return;
       }
 
-      // The editor and photo picker are now usable. 3D preview is optional.
-      setStatus('编辑器已就绪；正在启动可选 3D 预览…');
-      try {
-        initThreePreview();
-      } catch (err) {
-        console.warn('3D 预览初始化失败，继续使用 2D 编辑器:', err);
-        setStatus('2D 编辑器已就绪；3D 预览不可用');
-      }
+      setStatus('2D 皮肤编辑器已就绪');
       // Remote models run independently and can never block photo import.
       initMediaPipe().catch(err => {
         console.warn('MediaPipe 初始化异常，使用备用几何对齐:', err);
