@@ -125,3 +125,67 @@ export function solveHardConstrainedArap({vertices,triangles,anchors,iterations=
   const flippedTriangles=signedAreas.map((area,i)=>({index:i,area})).filter(x=>x.area<=0);
   return {vertices:q,iterations,residuals,maxAnchorErrorPx,flippedTriangles,foldFree:flippedTriangles.length===0&&maxAnchorErrorPx<=tolerancePx};
 }
+
+ 
+// Convenience adapter for the studio's regular UV grid. It extracts one compact
+// eye-region patch, triangulates each quad, inserts the photo/UV landmarks as
+// actual vertices, pins the patch boundary, and returns the solved grid samples.
+export function solveArapGridPatch({
+  gridX,gridY,gridCols,gridRows,
+  uvMinU,uvMaxU,uvMinV,uvMaxV,
+  anchors,paddingCells=6,iterations=10
+}){
+  if(!(gridX instanceof Float32Array||gridX instanceof Float64Array)||
+     !(gridY instanceof Float32Array||gridY instanceof Float64Array)||
+     gridX.length!==gridY.length||gridX.length!==(gridCols+1)*(gridRows+1))
+    throw new TypeError('invalid regular grid buffers');
+  const du=(uvMaxU-uvMinU)/gridCols,dv=(uvMaxV-uvMinV)/gridRows;
+  const valid=(anchors||[]).filter(a=>[a.u,a.v,a.x,a.y].every(Number.isFinite));
+  if(!valid.length)throw new Error('eye ARAP patch requires anchors');
+  const cVals=valid.map(a=>Math.floor((a.u-uvMinU)/du));
+  const rVals=valid.map(a=>Math.floor((a.v-uvMinV)/dv));
+  const c0=Math.max(0,Math.min(...cVals)-paddingCells),c1=Math.min(gridCols,Math.max(...cVals)+1+paddingCells);
+  const r0=Math.max(0,Math.min(...rVals)-paddingCells),r1=Math.min(gridRows,Math.max(...rVals)+1+paddingCells);
+  const width=c1-c0+1,height=r1-r0+1;
+  if(width<2||height<2)throw new Error('ARAP patch is too small');
+  const source=[],target=[],triangles=[],globalIds=[];
+  const localIndex=(c,r)=>(r-r0)*width+(c-c0);
+  for(let r=r0;r<=r1;r++)for(let col=c0;col<=c1;col++){
+    const gid=r*(gridCols+1)+col;
+    source.push([uvMinU+col*du,uvMinV+r*dv]);
+    target.push([gridX[gid],gridY[gid]]);
+    globalIds.push(gid);
+  }
+  for(let r=r0;r<r1;r++)for(let col=c0;col<c1;col++){
+    const a=localIndex(col,r),b=localIndex(col+1,r),d=localIndex(col,r+1),e=localIndex(col+1,r+1);
+    triangles.push([a,b,e],[a,e,d]);
+  }
+  const inserted=insertControlVertices({
+    source,target,triangles,
+    anchors:valid.map(a=>({id:a.id,source:[a.u,a.v],target:[a.x,a.y]}))
+  });
+  const boundary=[];
+  for(let r=0;r<height;r++)for(let col=0;col<width;col++){
+    if(r===0||col===0||r===height-1||col===width-1)boundary.push(r*width+col);
+  }
+  const hard=[...boundary.map(index=>({index,target:inserted.target[index]})),...inserted.anchors];
+  const solved=solveHardConstrainedArap({
+    vertices:inserted.target,triangles:inserted.triangles,
+    anchors:hard,iterations
+  });
+  const outX=new Float32Array(gridX),outY=new Float32Array(gridY);
+  for(let i=0;i<globalIds.length;i++){
+    outX[globalIds[i]]=solved.vertices[i][0];
+    outY[globalIds[i]]=solved.vertices[i][1];
+  }
+  const anchorResults=inserted.anchors.map(a=>{
+    const q=solved.vertices[a.index];
+    return {id:a.id,x:q[0],y:q[1],errorPx:Math.hypot(q[0]-a.target[0],q[1]-a.target[1])};
+  });
+  return {
+    gridX:outX,gridY:outY,patch:{c0,c1,r0,r1,width,height},
+    anchorResults,flippedTriangles:solved.flippedTriangles,
+    maxAnchorErrorPx:Math.max(0,...anchorResults.map(a=>a.errorPx)),
+    foldFree:solved.foldFree
+  };
+}
