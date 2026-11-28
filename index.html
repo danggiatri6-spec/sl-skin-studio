@@ -2009,128 +2009,110 @@
         }
       }
 
-      // 3b) 精确锁定双眼 UV 锚点：眼角、上睑弧线、下睑均为硬约束。
-      // 用与网格双线性采样一致的离散高斯基函数建立小型线性系统，
-      // 求解每个控制点的残差补偿；避免继续依赖 Local-Global 的软权重。
-      const eyeAnchorIds = ['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB',
-                            'eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO','eyeRB'];
-      const eyeAnchors = eyeAnchorIds.map(id => ({
-        id, uv: uvPts[id], target: state.photoControlPts[id]
-      })).filter(a => a.uv && a.target &&
-        Number.isFinite(a.uv.u) && Number.isFinite(a.uv.v) &&
-        Number.isFinite(a.target.x) && Number.isFinite(a.target.y));
+      // 3b) 全部五官控制点硬锚定：眼、眉、鼻、唇与面部轮廓统一约束。
+      // 主迭代仍负责整体平滑/保形；此处解离散高斯基函数残差，使最终双线性采样位置精确命中锚点。
+      const anchorSpecs = CONTROL_POINTS_SPEC.filter(spec =>
+        uvPts[spec.id] && state.photoControlPts[spec.id] &&
+        Number.isFinite(uvPts[spec.id].u) && Number.isFinite(uvPts[spec.id].v) &&
+        Number.isFinite(state.photoControlPts[spec.id].x) && Number.isFinite(state.photoControlPts[spec.id].y)
+      );
+      const anchors = anchorSpecs.map(spec => ({
+        id:spec.id, group:spec.group, uv:uvPts[spec.id],
+        target:state.photoControlPts[spec.id]
+      }));
       const evalGridBilinear = (arrX, arrY, u, v) => {
-        const fc = clamp((u - UV_MIN_U) / duCell, 0, cols - 1e-4);
-        const fr = clamp((v - UV_MIN_V) / dvCell, 0, rows - 1e-4);
-        const c0 = Math.floor(fc), r0 = Math.floor(fr);
-        const tx = fc - c0, ty = fr - r0;
-        const i00 = idxOf(c0,r0), i10 = idxOf(c0+1,r0);
-        const i01 = idxOf(c0,r0+1), i11 = idxOf(c0+1,r0+1);
+        const fc=clamp((u-UV_MIN_U)/duCell,0,cols-1e-4);
+        const fr=clamp((v-UV_MIN_V)/dvCell,0,rows-1e-4);
+        const c0=Math.floor(fc),r0=Math.floor(fr),tx=fc-c0,ty=fr-r0;
+        const i00=idxOf(c0,r0),i10=idxOf(c0+1,r0);
+        const i01=idxOf(c0,r0+1),i11=idxOf(c0+1,r0+1);
         return [
           arrX[i00]*(1-tx)*(1-ty)+arrX[i10]*tx*(1-ty)+arrX[i01]*(1-tx)*ty+arrX[i11]*tx*ty,
           arrY[i00]*(1-tx)*(1-ty)+arrY[i10]*tx*(1-ty)+arrY[i01]*(1-tx)*ty+arrY[i11]*tx*ty
         ];
       };
-      const eyeSigma = 0.032;
-      const eyeBasis = eyeAnchors.map(a => {
-        const field = new Float64Array(numV);
-        for(let r=0;r<=rows;r++){
-          const v=UV_MIN_V+r*dvCell;
-          for(let c=0;c<=cols;c++){
-            const u=UV_MIN_U+c*duCell, d2=(u-a.uv.u)**2+(v-a.uv.v)**2;
-            field[idxOf(c,r)]=Math.exp(-d2/(2*eyeSigma*eyeSigma));
-          }
-        }
-        return field;
-      });
-      const matrix = eyeAnchors.map(a =>
-        eyeBasis.map(field => {
-          const z=evalGridBilinear(field,field,a.uv.u,a.uv.v);
-          return z[0];
-        })
-      );
-      const solveDense = (A, rhs) => {
-        const n=rhs.length, m=A.map((row,i)=>[...row,rhs[i]]);
-        for(let c=0;c<n;c++){
-          let pivot=c;
-          for(let r=c+1;r<n;r++)if(Math.abs(m[r][c])>Math.abs(m[pivot][c]))pivot=r;
-          if(Math.abs(m[pivot][c])<1e-9)throw new Error('eye anchor matrix singular');
-          [m[c],m[pivot]]=[m[pivot],m[c]];
-          const div=m[c][c];for(let k=c;k<=n;k++)m[c][k]/=div;
-          for(let r=0;r<n;r++)if(r!==c){
-            const q=m[r][c];for(let k=c;k<=n;k++)m[r][k]-=q*m[c][k];
+      const solveDense = (A,rhs) => {
+        const n=rhs.length,m=A.map((row,i)=>[...row,rhs[i]]);
+        for(let col=0;col<n;col++){
+          let pivot=col;
+          for(let row=col+1;row<n;row++)if(Math.abs(m[row][col])>Math.abs(m[pivot][col]))pivot=row;
+          if(Math.abs(m[pivot][col])<1e-11)throw new Error('landmark anchor matrix singular');
+          [m[col],m[pivot]]=[m[pivot],m[col]];
+          const div=m[col][col];for(let k=col;k<=n;k++)m[col][k]/=div;
+          for(let row=0;row<n;row++)if(row!==col){
+            const q=m[row][col];for(let k=col;k<=n;k++)m[row][k]-=q*m[col][k];
           }
         }
         return m.map(row=>row[n]);
       };
-      let eyeAnchorErrors=[];
-      if(eyeAnchors.length===eyeAnchorIds.length){
-        try {
-          const residualX=[],residualY=[];
-          for(const a of eyeAnchors){
-            const cur=evalGridBilinear(gx,gy,a.uv.u,a.uv.v);
-            residualX.push(a.target.x-cur[0]);residualY.push(a.target.y-cur[1]);
+      const anchorSigma = group =>
+        group==='eye'?0.024:group==='nose'?0.030:group==='mouth'?0.025:group==='brow'?0.026:0.040;
+      const anchorBasis=anchors.map(anchor=>{
+        const field=new Float64Array(numV),sigma=anchorSigma(anchor.group);
+        for(let r=0;r<=rows;r++){
+          const v=UV_MIN_V+r*dvCell;
+          for(let col=0;col<=cols;col++){
+            const u=UV_MIN_U+col*duCell,du=u-anchor.uv.u,dv=v-anchor.uv.v;
+            field[idxOf(col,r)]=Math.exp(-(du*du+dv*dv)/(2*sigma*sigma));
           }
-          // Tiny diagonal damping prevents near-coincident landmarks from destabilizing the solve.
-          for(let i=0;i<matrix.length;i++)matrix[i][i]+=1e-7;
-          const coeffX=solveDense(matrix,residualX),coeffY=solveDense(matrix,residualY);
-          for(let i=0;i<numV;i++){
-            let dx=0,dy=0;
-            for(let j=0;j<eyeAnchors.length;j++){
-              dx+=coeffX[j]*eyeBasis[j][i];dy+=coeffY[j]*eyeBasis[j][i];
-            }
-            gx[i]+=dx;gy[i]+=dy;
-          }
-          eyeAnchorErrors=eyeAnchors.map(a=>{
-            const cur=evalGridBilinear(gx,gy,a.uv.u,a.uv.v);
-            return {id:a.id,errorPx:Math.hypot(cur[0]-a.target.x,cur[1]-a.target.y)};
-          });
-        } catch(err) {
-          console.warn('眼部硬锚点求解失败，保留原网格:',err);
         }
-      } else {
-        console.warn('眼部硬锚点未执行：控制点缺失',eyeAnchors.map(a=>a.id));
-      }
-      state.eyeAnchorMetrics={
-        count:eyeAnchorErrors.length,
-        maxErrorPx:eyeAnchorErrors.length?Math.max(...eyeAnchorErrors.map(x=>x.errorPx)):null,
-        points:eyeAnchorErrors
+        return field;
+      });
+      const anchorMatrix=anchors.map(anchor=>anchorBasis.map(field=>
+        evalGridBilinear(field,field,anchor.uv.u,anchor.uv.v)[0]
+      ));
+      // 小幅对角正则只用于近重合控制点的数值稳定；最终误差仍逐点验证。
+      for(let i=0;i<anchorMatrix.length;i++)anchorMatrix[i][i]+=1e-8;
+      const applyAnchorResiduals=(arrX,arrY)=>{
+        if(!anchors.length)return;
+        const rx=[],ry=[];
+        for(const anchor of anchors){
+          const current=evalGridBilinear(arrX,arrY,anchor.uv.u,anchor.uv.v);
+          rx.push(anchor.target.x-current[0]);ry.push(anchor.target.y-current[1]);
+        }
+        const coeffX=solveDense(anchorMatrix,rx),coeffY=solveDense(anchorMatrix,ry);
+        for(let i=0;i<numV;i++){
+          let dx=0,dy=0;
+          for(let j=0;j<anchors.length;j++){
+            dx+=coeffX[j]*anchorBasis[j][i];dy+=coeffY[j]*anchorBasis[j][i];
+          }
+          arrX[i]+=dx;arrY[i]+=dy;
+        }
       };
-      console.info('SL eye UV hard-anchor residual before fold safety (photo px):',state.eyeAnchorMetrics);
+      try{
+        applyAnchorResiduals(gx,gy);
+      }catch(err){
+        console.error('全部五官控制点硬约束求解失败：',err);
+      }
+      let anchorErrors=anchors.map(anchor=>{
+        const current=evalGridBilinear(gx,gy,anchor.uv.u,anchor.uv.v);
+        return {id:anchor.id,group:anchor.group,errorPx:Math.hypot(current[0]-anchor.target.x,current[1]-anchor.target.y)};
+      });
+      state.landmarkAnchorMetrics={
+        count:anchorErrors.length,expected:CONTROL_POINTS_SPEC.length,
+        maxErrorPx:anchorErrors.length?Math.max(...anchorErrors.map(p=>p.errorPx)):null,
+        points:anchorErrors,
+        constraintsSatisfied:anchorErrors.length===CONTROL_POINTS_SPEC.length&&anchorErrors.every(p=>p.errorPx<0.05)
+      };
+      console.info('All facial landmark hard-anchor residual before fold safety:',state.landmarkAnchorMetrics);
 
       // 3c) Fold safety must NOT scale away the eye hard constraints.
       // For every backtracking candidate, blend the global field toward the
       // similarity map, then re-solve the eye residuals on that candidate field.
       // The accepted grid therefore satisfies both positive orientation and
       // the same bilinear UV-anchor equations used by the inverse sampler.
-      const buildEyeConstrainedCandidate = blend => {
+      // 每次防折叠回溯都重新施加全部五官硬锚点，不能再只锁双眼。
+      const buildAnchoredCandidate = blend => {
         const cx=new Float64Array(numV),cy=new Float64Array(numV);
         for(let r=0;r<=rows;r++){
           const v=UV_MIN_V+r*dvCell;
-          for(let c=0;c<=cols;c++){
-            const u=UV_MIN_U+c*duCell,id=idxOf(c,r);
-            const ax=sim.a*u-sim.b*v+sim.tx;
-            const ay=sim.b*u+sim.a*v+sim.ty;
-            cx[id]=ax+(gx[id]-ax)*blend;
-            cy[id]=ay+(gy[id]-ay)*blend;
+          for(let col=0;col<=cols;col++){
+            const u=UV_MIN_U+col*duCell,id=idxOf(col,r);
+            const ax=sim.a*u-sim.b*v+sim.tx,ay=sim.b*u+sim.a*v+sim.ty;
+            cx[id]=ax+(gx[id]-ax)*blend;cy[id]=ay+(gy[id]-ay)*blend;
           }
         }
-        if(eyeAnchors.length===eyeAnchorIds.length){
-          const rx=[],ry=[];
-          for(const a of eyeAnchors){
-            const cur=evalGridBilinear(cx,cy,a.uv.u,a.uv.v);
-            rx.push(a.target.x-cur[0]);ry.push(a.target.y-cur[1]);
-          }
-          const coeffX=solveDense(matrix,rx),coeffY=solveDense(matrix,ry);
-          for(let i=0;i<numV;i++){
-            let dx=0,dy=0;
-            for(let j=0;j<eyeAnchors.length;j++){
-              dx+=coeffX[j]*eyeBasis[j][i];
-              dy+=coeffY[j]*eyeBasis[j][i];
-            }
-            cx[i]+=dx;cy[i]+=dy;
-          }
-        }
+        applyAnchorResiduals(cx,cy);
         return {x:cx,y:cy};
       };
       const candidateHasPositiveOrientation = candidate => {
@@ -2146,11 +2128,11 @@
         return true;
       };
       let acceptedWarpBlend=1;
-      let acceptedCandidate=buildEyeConstrainedCandidate(1);
+      let acceptedCandidate=buildAnchoredCandidate(1);
       if(!candidateHasPositiveOrientation(acceptedCandidate)){
         let lo=0,hi=1,best=null;
         for(let iter=0;iter<24;iter++){
-          const mid=(lo+hi)*0.5,candidate=buildEyeConstrainedCandidate(mid);
+          const mid=(lo+hi)*0.5,candidate=buildAnchoredCandidate(mid);
           if(candidateHasPositiveOrientation(candidate)){lo=mid;best=candidate;}else hi=mid;
         }
         acceptedWarpBlend=lo;
@@ -2160,33 +2142,33 @@
           // No fold-free field can satisfy all current eye anchors. Keep the
           // constrained field and report the fold conflict; never silently
           // relax the eye landmarks to make the diagnostic look green.
-          console.error('眼部硬锚点与无折叠条件冲突：保留硬锚点，不再缩放控制点变形。');
+          console.error('五官硬锚点与无折叠条件冲突：保留硬锚点，不再缩放控制点变形。');
         }
       }
       gx.set(acceptedCandidate.x);gy.set(acceptedCandidate.y);
-      eyeAnchorErrors=eyeAnchors.map(a=>{
+      anchorErrors=anchors.map(a=>{
         const cur=evalGridBilinear(gx,gy,a.uv.u,a.uv.v);
         return {id:a.id,errorPx:Math.hypot(cur[0]-a.target.x,cur[1]-a.target.y)};
       });
-      state.eyeAnchorMetrics={
-        count:eyeAnchorErrors.length,
-        maxErrorPx:eyeAnchorErrors.length?Math.max(...eyeAnchorErrors.map(x=>x.errorPx)):null,
-        points:eyeAnchorErrors,
+      state.landmarkAnchorMetrics={
+        count:anchorErrors.length,
+        maxErrorPx:anchorErrors.length?Math.max(...anchorErrors.map(x=>x.errorPx)):null,
+        points:anchorErrors,
         foldSafeBlend:acceptedWarpBlend,
-        constraintsSatisfied:eyeAnchorErrors.length===eyeAnchorIds.length &&
-          eyeAnchorErrors.every(x=>x.errorPx<0.05),
+        constraintsSatisfied:anchorErrors.length===CONTROL_POINTS_SPEC.length &&
+          anchorErrors.every(x=>x.errorPx<0.05),
         foldFree:candidateHasPositiveOrientation(acceptedCandidate)
       };
-      console.info('SL eye UV constrained-grid residual after fold safety:',state.eyeAnchorMetrics);
+      console.info('SL eye UV constrained-grid residual after fold safety:',state.landmarkAnchorMetrics);
 
       const eyeMetricEl=document.getElementById('controlPointPixelMetrics');
       if(eyeMetricEl){
-        const errText=state.eyeAnchorMetrics.maxErrorPx===null?'未锁定':state.eyeAnchorMetrics.maxErrorPx.toFixed(3)+' px';
-        const anchorOk=!!state.eyeAnchorMetrics.constraintsSatisfied;
-        const foldOk=!!state.eyeAnchorMetrics.foldFree;
+        const errText=state.landmarkAnchorMetrics.maxErrorPx===null?'未锁定':state.landmarkAnchorMetrics.maxErrorPx.toFixed(3)+' px';
+        const anchorOk=!!state.landmarkAnchorMetrics.constraintsSatisfied;
+        const foldOk=!!state.landmarkAnchorMetrics.foldFree;
         const statusClass=anchorOk&&foldOk?'text-emerald-300':(!anchorOk?'text-rose-300':'text-amber-300');
-        const statusText=anchorOk&&foldOk?'硬约束通过':(!anchorOk?'硬约束未满足':'眼点通过但网格有折叠');
-        eyeMetricEl.insertAdjacentHTML('beforeend','<div class="'+statusClass+' pt-1">双眼 UV 锚点：'+state.eyeAnchorMetrics.count+'/12 · 最大误差 '+errText+' · '+statusText+' · 折叠安全系数 '+acceptedWarpBlend.toFixed(3)+'</div>');
+        const statusText=anchorOk&&foldOk?'硬约束通过':(!anchorOk?'硬约束未满足':'控制点通过但网格有折叠');
+        eyeMetricEl.insertAdjacentHTML('beforeend','<div class="'+statusClass+' pt-1">全部五官 UV 锚点：'+state.landmarkAnchorMetrics.count+'/12 · 最大误差 '+errText+' · '+statusText+' · 折叠安全系数 '+acceptedWarpBlend.toFixed(3)+'</div>');
       }
 
       state.gridX = gx;
