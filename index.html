@@ -355,7 +355,6 @@
           <button id="exportAiKitBtn" class="px-2 py-1 rounded bg-violet-900/70 hover:bg-violet-800 border border-violet-700 text-[10px] text-violet-100 cursor-pointer">导出 AI 工作包</button>
           <button id="exportMaterialSetBtn" class="px-2 py-1 rounded bg-emerald-900/70 hover:bg-emerald-800 border border-emerald-700 text-[10px] text-emerald-100 cursor-pointer">导出 Base / Normal / Specular</button>
           <span class="text-[9px] text-slate-500" title="Normal 只保留微细纹理起伏；Specular RGB 为反射强度，Alpha 为光泽度近似值。需在支持材质贴图的 Viewer/材质面上单独配置。">派生材质图 · 非经典单层皮肤 PNG</span>
-          <button id="exportTopologyBtn" class="px-2 py-1 rounded bg-cyan-900/70 hover:bg-cyan-800 border border-cyan-700 text-[10px] text-cyan-100 cursor-pointer">导出头模拓扑分区</button>
           <button id="importAiTextureBtn" class="px-2 py-1 rounded bg-violet-900/70 hover:bg-violet-800 border border-violet-700 text-[10px] text-violet-100 cursor-pointer">导入 AI 结果</button>
     <button id="exportAiAuditBtn" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] text-slate-200 cursor-pointer">导出 AI 审计报告</button>
                 <button id="applyAiTextureBtn" disabled class="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-500 cursor-not-allowed">采用受限 AI 结果</button>
@@ -4007,25 +4006,6 @@
         if(!state.aiConstraintMetrics){setStatus('请先导入 AI 候选图并完成约束审计');return;}
         downloadJsonFile(state.aiConstraintMetrics,'sl_skin_ai_constraint_audit.json');
         setStatus('已导出 AI 约束审计 JSON，包含各控制点局部边缘质心变化线索');
-      });
-      document.getElementById('exportTopologyBtn').addEventListener('click', () => {
-        const manifest=state.three.topologyManifest;
-        if (!manifest || !manifest.triangles || !manifest.triangles.length) {
-          setStatus('请先加载带有 position 与 UV 的真实头模（DAE/GLB/GLTF）；OBJ 需包含 UV');
-          return;
-        }
-        const a=document.createElement('a');
-        a.href=state.three.topologyRegionCanvas.toDataURL('image/png');
-        a.download='07_head_uv_topology_regions_1024.png'; a.click();
-        setTimeout(()=>downloadJsonFile(manifest,'08_head_uv_topology_triangles.json'),180);
-        setTimeout(()=>{
-          const g=document.createElement('a');
-          g.href=state.three.topologyGeodesicCanvas.toDataURL('image/png');
-          g.download='09_head_geodesic_landmark_regions_1024.png';g.click();
-        },360);
-        const aInfo=manifest.adjacency||{};
-        const gInfo=manifest.geodesic||{};
-        setStatus(`已导出拓扑：${aInfo.triangleCount||0} 面 / ${aInfo.uvSeamEdgeCount||0} 条 UV 接缝边；五官种子 ${gInfo.seedCount||0}/${CONTROL_POINTS_SPEC.length} 个成功映射。请检查 UV 误差与分区图。`);
       });
       aiInput.addEventListener('change', e => {
         const file = e.target.files && e.target.files[0];
