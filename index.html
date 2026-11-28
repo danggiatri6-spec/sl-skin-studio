@@ -90,15 +90,15 @@
         <div class="grid grid-cols-2 gap-2">
           <!-- 原照上传 -->
           <div id="photoDropZone" class="relative block rounded-lg border border-dashed border-sky-500/50 hover:border-sky-400 bg-slate-900/80 p-2.5 text-center transition">
-            <input id="photoFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/bmp,.tga" class="hidden" />
-            <button id="choosePhotoBtn" type="button" class="w-full text-[11px] font-medium text-sky-300 cursor-pointer">选择正面人脸照片</button>
+            <input id="photoFileInput" type="file" accept="image/*,.tga" class="hidden" />
+            <label id="choosePhotoBtn" for="photoFileInput" class="block w-full text-[11px] font-medium text-sky-300 cursor-pointer select-none">选择正面人脸照片</label>
             <div id="photoMetaText" class="text-[10px] text-slate-400 mt-0.5 truncate pointer-events-none">点击选择，或拖放原图</div>
           </div>
 
           <!-- 真实 SL 样板皮肤上传 -->
           <div id="templateDropZone" class="relative block rounded-lg border border-dashed border-emerald-500/50 hover:border-emerald-400 bg-slate-900/80 p-2.5 text-center transition">
-            <input id="templateFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/bmp,.tga" class="hidden" />
-            <button id="chooseTemplateBtn" type="button" class="w-full text-[11px] font-medium text-emerald-300 cursor-pointer">选择底图 / SL Skin 模板</button>
+            <input id="templateFileInput" type="file" accept="image/*,.tga" class="hidden" />
+            <label id="chooseTemplateBtn" for="templateFileInput" class="block w-full text-[11px] font-medium text-emerald-300 cursor-pointer select-none">选择底图 / SL Skin 模板</label>
             <div id="templateMetaText" class="text-[10px] text-slate-400 mt-0.5 truncate pointer-events-none">可导入 PNG / JPG / WEBP / TGA 底图</div>
           </div>
         </div>
@@ -4357,9 +4357,58 @@
     }
 
     function bindEvents() {
-      // 1) 原照上传与拖放
+      // 0) 先绑定两类图片导入；原生 label-for 负责打开系统文件选择器，不依赖 JS 模拟 click。
       const photoZone = document.getElementById('photoDropZone');
       const photoInput = document.getElementById('photoFileInput');
+      const tplZone = document.getElementById('templateDropZone');
+      const tplInput = document.getElementById('templateFileInput');
+
+      photoInput.addEventListener('change', async e => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        setStatus('正在读取照片：' + file.name);
+        try {
+          const image = await loadImageFile(file);
+          await loadUserPhoto(image, file.name);
+        } catch (err) {
+          console.error('正面照片导入失败:', err);
+          setStatus('照片导入失败：' + (err?.message || '浏览器无法读取此图片'));
+        }
+      });
+      tplInput.addEventListener('change', async e => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        setStatus('正在读取底图：' + file.name);
+        try {
+          const image = await loadImageFile(file);
+          await loadCustomHeadTemplate(image, file.name);
+        } catch (err) {
+          console.error('底图导入失败:', err);
+          setStatus('底图导入失败：' + (err?.message || '浏览器无法读取此图片'));
+        }
+      });
+      const handlePhotoDrop = async file => {
+        if (!file) return;
+        setStatus('正在读取照片：' + file.name);
+        try { await loadUserPhoto(await loadImageFile(file), file.name); }
+        catch (err) { console.error('拖放照片导入失败:', err); setStatus('照片导入失败：' + (err?.message || '浏览器无法读取此图片')); }
+      };
+      photoZone.addEventListener('dragover', e => { e.preventDefault(); photoZone.classList.add('border-sky-300'); });
+      photoZone.addEventListener('dragleave', () => photoZone.classList.remove('border-sky-300'));
+      photoZone.addEventListener('drop', e => { e.preventDefault(); photoZone.classList.remove('border-sky-300'); handlePhotoDrop(e.dataTransfer.files && e.dataTransfer.files[0]); });
+      const handleTemplateDrop = async file => {
+        if (!file) return;
+        setStatus('正在读取底图：' + file.name);
+        try { await loadCustomHeadTemplate(await loadImageFile(file), file.name); }
+        catch (err) { console.error('拖放底图导入失败:', err); setStatus('底图导入失败：' + (err?.message || '浏览器无法读取此图片')); }
+      };
+      tplZone.addEventListener('dragover', e => { e.preventDefault(); tplZone.classList.add('border-emerald-300'); });
+      tplZone.addEventListener('dragleave', () => tplZone.classList.remove('border-emerald-300'));
+      tplZone.addEventListener('drop', e => { e.preventDefault(); tplZone.classList.remove('border-emerald-300'); handleTemplateDrop(e.dataTransfer.files && e.dataTransfer.files[0]); });
+
+      // 其余编辑器控件独立绑定；即使后续某个控件报错，图片导入已先完成绑定。
       ['Spots','Wrinkles','Bags','Trough','Smooth'].forEach(key=>{
         const id='beauty'+key+'Slider',value='beauty'+key+'Value';
         document.getElementById(id).addEventListener('input',e=>{
@@ -4374,36 +4423,7 @@
         renderPhotoSpaceCanvas();bakeAllTextures();
         document.getElementById('beautyStatus').textContent=state.photoRetouchPreviewOriginal?'当前显示原始正面照片':'当前显示美颜后的正面照片';
       });
-      document.getElementById('choosePhotoBtn').addEventListener('click', () => photoInput.click());
-      photoInput.addEventListener('change', e => {
-        const f = e.target.files && e.target.files[0];
-        e.target.value = '';
-        if (f) readImageFile(f, img => loadUserPhoto(img, f.name));
-      });
-      photoZone.addEventListener('dragover', e => { e.preventDefault(); photoZone.classList.add('border-sky-300'); });
-      photoZone.addEventListener('dragleave', () => photoZone.classList.remove('border-sky-300'));
-      photoZone.addEventListener('drop', e => {
-        e.preventDefault(); photoZone.classList.remove('border-sky-300');
-        const f = e.dataTransfer.files[0];
-        if (f && (f.type.startsWith('image/') || /\\.tga$/i.test(f.name))) readImageFile(f, img => loadUserPhoto(img, f.name));
-      });
-
-      // 2) 样板 Skin 上传与拖放
-      const tplZone = document.getElementById('templateDropZone');
-      const tplInput = document.getElementById('templateFileInput');
-      document.getElementById('chooseTemplateBtn').addEventListener('click', () => tplInput.click());
-      tplInput.addEventListener('change', e => {
-        const f = e.target.files && e.target.files[0];
-        e.target.value = '';
-        if (f) readImageFile(f, img => loadCustomHeadTemplate(img, f.name));
-      });
-      tplZone.addEventListener('dragover', e => { e.preventDefault(); tplZone.classList.add('border-emerald-300'); });
-      tplZone.addEventListener('dragleave', () => tplZone.classList.remove('border-emerald-300'));
-      tplZone.addEventListener('drop', e => {
-        e.preventDefault(); tplZone.classList.remove('border-emerald-300');
-        const f = e.dataTransfer.files[0];
-        if (f && (f.type.startsWith('image/') || /\\.tga$/i.test(f.name))) readImageFile(f, img => loadCustomHeadTemplate(img, f.name));
-      });
+      // 图片导入事件已在 bindEvents 开头注册，避免重复绑定。
 
       document.getElementById('resetTemplateBtn').addEventListener('click', () => {
         state.customHeadTemplate = null;
