@@ -20,7 +20,7 @@ for(let i=0;i<coords.length;i++){
  photoPoints[q.id]={x:200+80*q.p[0],y:150-80*q.p[1]};
 }
 const fitted=fitOrthographicPhotoCamera(mesh,bindings,photoPoints);
-assert.ok(fitted.rmsPx<0.01,'uniform-scale orthographic camera should fit exactly');
+console.log('camera fit diagnostics', fitted.rmsPx, fitted.scale, fitted.coefficients, fitted.residuals);\nassert.ok(fitted.rmsPx<0.01,`uniform-scale orthographic camera should fit exactly; RMS=${fitted.rmsPx}`);
 assert.equal(fitted.landmarkCount,6);
 assert.equal(fitted.triangleMask[0],1);
 assert.ok(fitted.projected[4*3+2] < fitted.projected[5*3+2],
