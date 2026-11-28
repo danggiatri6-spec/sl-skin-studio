@@ -3947,32 +3947,26 @@
         state.blenderGeometryData = data;
         const canvas = buildUvCoverageCanvas(data, 512);
         const ctx = canvas.getContext('2d');
-        // Highlight true mesh boundary edges (edges used by exactly one triangle).
-        // Eye-opening rims are expected to appear among these boundaries on the classic head mesh.
-        const edgeUse = new Map();
-        data.mesh.triangles.forEach((tri, ti) => {
-          const uvTri = data.mesh.corner_uvs[ti];
-          for (let e = 0; e < 3; e++) {
-            const a = tri[e], b = tri[(e + 1) % 3];
-            const key = a < b ? a + ':' + b : b + ':' + a;
-            const uvA = uvTri[e], uvB = uvTri[(e + 1) % 3];
-            const rec = edgeUse.get(key);
-            if (rec) rec.count++;
-            else edgeUse.set(key, { count: 1, a: uvA, b: uvB });
-          }
-        });
+        // Draw boundary loops extracted from the 3D-welded native mesh topology.
+        // This avoids treating UV seam duplicates as false open edges.
+        const manifest = state.three.topologyManifest;
+        const loops = manifest?.boundaryLoops || [];
         let boundaryEdgeCount = 0;
         ctx.save();
-        ctx.strokeStyle = '#fb923c';
         ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        for (const edge of edgeUse.values()) {
-          if (edge.count !== 1) continue;
-          boundaryEdgeCount++;
-          ctx.moveTo(edge.a[0] * canvas.width, (1 - edge.a[1]) * canvas.height);
-          ctx.lineTo(edge.b[0] * canvas.width, (1 - edge.b[1]) * canvas.height);
+        for (const loop of loops) {
+          const isEyeCandidate = loop.candidateRegion !== 'other';
+          ctx.strokeStyle = isEyeCandidate ? '#22c55e' : '#fb923c';
+          ctx.lineWidth = isEyeCandidate ? 3.0 : 1.2;
+          ctx.beginPath();
+          loop.points.forEach((p, index) => {
+            const x=p[0]*canvas.width, y=(1-p[1])*canvas.height;
+            if(index===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+          });
+          if(loop.closed)ctx.closePath();
+          ctx.stroke();
+          boundaryEdgeCount += loop.edgeCount;
         }
-        ctx.stroke();
         ctx.restore();
         const uvPts = getEffectiveUvPts();
         const eyeIds = ['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB',
@@ -4001,10 +3995,19 @@
         out.drawImage(canvas, 0, 0, preview.width, preview.height);
         preview.classList.remove('hidden');
         if (status) status.textContent = '已自动读取官方头模 UV';
+        const eyeLoops = loops.filter(loop=>loop.candidateRegion!=='other');
+        const loopSummary = eyeLoops.length ? eyeLoops.map(loop =>
+          (loop.candidateRegion==='left-eye-proximity'?'左眼候选':'右眼候选') +
+          ' UV范围 U ' + loop.bounds.minU.toFixed(3) + '–' + loop.bounds.maxU.toFixed(3) +
+          ', V ' + loop.bounds.minV.toFixed(3) + '–' + loop.bounds.maxV.toFixed(3) +
+          (loop.closed?'（闭合）':'（未闭合）')
+        ).join('；') : '没有在预期眼部 UV 区域发现候选边界环';
         if (metrics) metrics.textContent =
           data.mesh.vertices.length.toLocaleString() + ' 顶点 · ' +
-          data.mesh.triangles.length.toLocaleString() + ' 三角面 · 橙色线为真实网格边界（共 ' + boundaryEdgeCount.toLocaleString() + ' 条）· 粉色点为当前手工眼部目标。' +
-          '请重点检查眼孔周围是否出现连续橙色边界；粉色点尚未自动吸附到该边界。';
+          data.mesh.triangles.length.toLocaleString() + ' 三角面 · 焊接后提取 ' +
+          loops.length + ' 条边界环（' + boundaryEdgeCount.toLocaleString() + ' 条边）。' +
+          '绿色为眼部区域候选边界，橙色为其他边界；粉色点仍是当前手工控制点。' + loopSummary +
+          '。候选边界必须人工核对后才能作为眼睑锚点，当前不会自动移动控制点。';
       } catch (err) {
         console.error('Native head UV diagnostic failed:', err);
         if (status) status.textContent = '官方 UV 读取失败';
