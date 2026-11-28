@@ -3353,8 +3353,6 @@
       return rect.width > 0 ? canvas.width / rect.width : 1;
     }
 
-    // 3D 头模与 Blender 桥接已从本应用移除；UV 贴图完全由二维算法处理。
-
     // =========================================================================
     // 12. 文件读取与全套交互事件绑定
     // =========================================================================
@@ -3562,8 +3560,6 @@
         document.getElementById('templateMetaText').textContent = '内置标准样板';
         bakeAllTextures();
       });
-
-      // 3D 头模预览与 Blender 桥接已移除；主流程只使用 2D 照片和原生 UV。
 
       document.getElementById('generateShapeBtn').addEventListener('click',()=>{
         const profile=calculateGeneratedShape();
