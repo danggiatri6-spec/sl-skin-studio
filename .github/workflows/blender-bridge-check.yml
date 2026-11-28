@@ -59,3 +59,9 @@ jobs:
         run: |
           node --check public/js/sl-avatar-mesh.js
           node public/js/tests/sl-avatar-mesh.test.mjs
+      - name: Check native SL camera calibration and projection
+        run: |
+          node --check public/js/camera-projection.js
+          node --check public/js/uv-projector.js
+          node public/js/tests/camera-projection.test.mjs
+          node public/js/tests/uv-projector.test.mjs
