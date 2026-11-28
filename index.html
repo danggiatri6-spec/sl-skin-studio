@@ -592,8 +592,8 @@
       { id: 'eyeLI',  idx: 133, label: '左内眼角', group: 'eye', color: '#34d399', mirror: 'eyeRI',  u: 0.430, v: 0.228, w: 3.0 },
       // 上眼睑不再只靠单一中点：每只眼睛用三个沿睑缘分布的采样点描述弧线。
       { id: 'eyeLT',  idx: 159, label: '左上眼睑中央', group: 'eye', color: '#34d399', mirror: 'eyeRT',  u: 0.368, v: 0.203, w: 4.0 },
-      { id: 'eyeLT1', idx: 160, label: '左上眼睑内侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeRT1', u: 0.398, v: 0.210, w: 3.4 },
-      { id: 'eyeLT2', idx: 158, label: '左上眼睑外侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeRT2', u: 0.338, v: 0.210, w: 3.4 },
+      { id: 'eyeLT1', idx: 158, label: '左上眼睑内侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeRT1', u: 0.398, v: 0.210, w: 3.4 },
+      { id: 'eyeLT2', idx: 160, label: '左上眼睑外侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeRT2', u: 0.338, v: 0.210, w: 3.4 },
       { id: 'eyeLB',  idx: 145, label: '左下眼睑', group: 'eye', color: '#34d399', mirror: 'eyeRB',  u: 0.368, v: 0.238, w: 1.8 },
       { id: 'eyeRI',  idx: 362, label: '右内眼角', group: 'eye', color: '#34d399', mirror: 'eyeLI',  u: 0.570, v: 0.228, w: 3.0 },
       { id: 'eyeRO',  idx: 263, label: '右外眼角', group: 'eye', color: '#34d399', mirror: 'eyeLO',  u: 0.695, v: 0.224, w: 3.0 },
@@ -1858,7 +1858,7 @@
       const wSmooth = state.lambdaSmooth * 1.4;
       const wLandmarkBase = state.lambdaLandmark * 8.5;
 
-      for (let iter = 0; iter < 16; iter++) {
+      for (let iter = 0; iter < 28; iter++) {
         accX.fill(0); accY.fill(0); accW.fill(0);
 
         // 单元格 Jacobian 极分解正则项
@@ -1875,14 +1875,18 @@
             const j11 = ((gy[i01] - gy[i00]) + (gy[i11] - gy[i10])) * 0.5 / dvCell;
 
             const svd = analyzeJacobian2x2(j00, j01, j10, j11);
-            const localScale = Math.sqrt(Math.max(1e-4, Math.abs(svd.det)));
-            const targetScale = localScale * (1 - wArea) + refScale * wArea;
+            // A negative determinant is a folded UV cell, never a valid scale.
+            // Use the reference scale and a proper-rotation projection to push it back
+            // to positive orientation instead of treating abs(det) as acceptable.
+            const inverted = svd.det <= 1e-5;
+            const localScale = inverted ? refScale : Math.sqrt(Math.max(1e-4, svd.det));
+            const targetScale = inverted ? refScale : (localScale * (1 - wArea) + refScale * wArea);
             const reg = classifyUvRegion(uc, vc);
             const isFeature = (reg === 'eyes' || reg === 'nose' || reg === 'mouth');
             const rigidMul = isFeature ? state.featureRigidity : 1.0;
 
             // 混合原始 Jacobian 与保形旋转矩阵 R * targetScale
-            const blendR = clamp(wStretch * 0.65 * (isFeature ? 1.15 : 0.85), 0, 0.92);
+            const blendR = inverted ? 0.97 : clamp(wStretch * 0.65 * (isFeature ? 1.15 : 0.85), 0, 0.92);
             const t00 = j00 * (1 - blendR) + (svd.rc * targetScale) * blendR;
             const t01 = j01 * (1 - blendR) + (-svd.rs * targetScale) * blendR;
             const t10 = j10 * (1 - blendR) + (svd.rs * targetScale) * blendR;
@@ -1945,7 +1949,7 @@
         }
 
         // 阻尼更新
-        const damp = 0.65;
+        const damp = 0.72;
         for (let i = 0; i < numV; i++) {
           if (accW[i] > 1e-6) {
             gx[i] = gx[i] * (1 - damp) + (accX[i] / accW[i]) * damp;
@@ -2019,7 +2023,7 @@
           arrY[i00]*(1-tx)*(1-ty)+arrY[i10]*tx*(1-ty)+arrY[i01]*(1-tx)*ty+arrY[i11]*tx*ty
         ];
       };
-      const eyeSigma = 0.024;
+      const eyeSigma = 0.032;
       const eyeBasis = eyeAnchors.map(a => {
         const field = new Float64Array(numV);
         for(let r=0;r<=rows;r++){
@@ -4053,8 +4057,10 @@
         ctx.filter='blur('+radius+'px)';ctx.drawImage(base,0,0);ctx.filter='none';
         return ctx.getImageData(0,0,w,h).data;
       };
-      const fine=blur(Math.max(2.8,Math.min(4.2,Math.max(w,h)/360)));
-      const wide=blur(Math.max(7,Math.min(11,Math.max(w,h)/145)));
+      // Stronger, face-resolution-aware radii: the previous 3-4px pass barely
+      // changed a 1600px portrait and looked like no retouch at all.
+      const fine=blur(Math.max(6,Math.min(9,Math.max(w,h)/220)));
+      const wide=blur(Math.max(13,Math.min(19,Math.max(w,h)/95)));
       const lum=(d,o)=>.2126*d[o]+.7152*d[o+1]+.0722*d[o+2];
       const smoothstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
       const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
@@ -4085,18 +4091,18 @@
         const o=i*4,L=lum(src,o),Lf=lum(fine,o),Lb=lum(wide,o);
         const gx=Math.abs(lum(src,o+4)-lum(src,o-4)),gy=Math.abs(lum(src,o+w*4)-lum(src,o-w*4));
         const edge=smoothstep(10,42,Math.max(gx,gy));
-        const wrinkle=smoothstep(1.5,9,Math.abs(L-Lf))*(1-edge*.78);
-        const spot=smoothstep(3,17,Math.abs(L-Lb))*(1-edge*.75);
-        const amt=skin*Math.min(.92,.68*smooth+.24*wrinkles*wrinkle);
-        const spotAmt=skin*spots*spot*.62;
+        const wrinkle=smoothstep(1.2,7.5,Math.abs(L-Lf))*(1-edge*.72);
+        const spot=smoothstep(2,12,Math.abs(L-Lb))*(1-edge*.70);
+        const amt=skin*Math.min(.97,.82*smooth+.25*wrinkles*wrinkle);
+        const spotAmt=skin*spots*spot*.82;
         let lift=0;
         for(const z of under)lift=Math.max(lift,z.v*(1-smoothstep(.45,1.25,ellipse(x,y,z.c,z.rx,z.ry))));
-        lift*=skin*(1-keep*.7)*Math.max(0,Lb-L)*.38;
+        lift*=skin*(1-keep*.7)*Math.max(0,Lb-L+4)*.52;
         let any=false;
         for(let k=0;k<3;k++){
           const v=src[o+k],f=fine[o+k],b=wide[o+k];
           let nv=v+(f-v)*amt;
-          nv+=(b+(v-b)*.28-nv)*spotAmt;
+          nv+=(b+(v-b)*.12-nv)*spotAmt;
           nv+=lift;nv=clamp(nv,0,255);
           const d=Math.abs(nv-v);delta+=d;maxDelta=Math.max(maxDelta,d);if(d>1)any=true;
           out[o+k]=nv;
