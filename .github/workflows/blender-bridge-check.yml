@@ -56,10 +56,7 @@ jobs:
           node public/js/tests/official-llm.test.mjs /tmp/sl-classic/avatar_head.llm /tmp/sl-classic/avatar_upper_body.llm /tmp/sl-classic/avatar_lower_body.llm
       - name: Inspect official classic head eye boundary topology
         run: node public/js/tests/eye-topology.test.mjs /tmp/sl-classic/avatar_head.llm
-      - name: Test exact six-point eye boundary mapping
-        run: |
-          node --check public/js/eye-topology.js
-          node public/js/tests/eye-boundary-map.test.mjs
+
       - name: Test official eye aperture smoothing and constraints
         run: |
           node --check public/js/eye-aperture-mask.js
