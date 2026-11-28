@@ -147,7 +147,7 @@
           </label>
           <label class="flex items-center gap-1 cursor-pointer" title="开启后可在原图上分别拖动绿色眼部六点；不会移动右侧 SL UV 目标点">
             <input id="editPhotoEyeToggle" type="checkbox" checked class="rounded accent-emerald-400" />
-            <span class="text-emerald-300">可拖源眼六点</span>
+            <span class="text-emerald-300">可拖眼部控制点</span>
           </label>
           <label class="flex items-center gap-1 cursor-pointer" title="开启后可在原图上直接拖拽青色左右鼻翼外缘点">
             <input id="editPhotoNoseToggle" type="checkbox" checked class="rounded accent-cyan-400" />
@@ -2624,7 +2624,7 @@
         w: s.w
       }));
       const sim = fitSimilarityUvToPhoto(simPairs);
-      // 每个五官图块独立拟合相似变换（统一缩放+旋转+平移），边缘再与全脸映射平滑过渡。
+      // 每个五官图块只允许横向缩放、纵向缩放和平移，不允许旋转或局部扭曲；边缘与全脸映射平滑过渡。
       // 图块只改变几何采样坐标，不剪切/粘贴像素，最终仍是一张连续 UV 纹理。
       const featureTransforms = buildFeatureTransforms(simPairs);
 
@@ -3063,7 +3063,7 @@
             }
           };
           ctx.beginPath();ctx.moveTo(upper[0][0],upper[0][1]);curve(upper);curve(lower);ctx.closePath();
-          // Keep the source eye fully visible while calibrating its six landmarks.
+          // Keep the source eye fully visible while calibrating its upper/lower eyelid landmarks.
           // The black aperture is applied only on the target UV texture, never over
           // the photograph preview where it would hide the true eyelid/lash boundary.
           ctx.strokeStyle='#34d399';ctx.lineWidth=2.2;ctx.stroke();
@@ -3074,7 +3074,7 @@
         ctx.restore();
       }
 
-      // 36 点关键点与青色鼻翼宽度标尺
+      // 五官控制点与青色鼻翼宽度标尺
       if (document.getElementById('showPhotoLandmarksToggle').checked && state.photoControlPts) {
         const pts = state.photoControlPts;
         ctx.save();
