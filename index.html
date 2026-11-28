@@ -2680,6 +2680,7 @@
           // 独立 UV Mask = 原照 36 点真实脸型软遮罩 × UV 岛安全边界
           bakeDiag.total++;
           if (Number.isFinite(sx) && Number.isFinite(sy) && sx >= 0 && sy >= 0 && sx < pw - 1 && sy < ph - 1) bakeDiag.inBounds++;
+          const pIdx = py * TEX_SIZE + px;
           const photoMaskAlpha = samplePhotoFaceMask(sx, sy);
           if (photoMaskAlpha > 0.02) bakeDiag.maskHits++;
           // Do not sample the face photo inside the aperture. Fractional coverage
@@ -2687,7 +2688,6 @@
           const apertureCoverage = eyeOpeningMask[pIdx];
           const alpha = photoMaskAlpha * vSafe * (1 - apertureCoverage);
           if (alpha > 0.02) bakeDiag.mappedPixels++;
-          const pIdx = py * TEX_SIZE + px;
           uvMask[pIdx] = alpha;
 
           if (alpha > 0.002) {
