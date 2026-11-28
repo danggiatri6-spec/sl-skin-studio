@@ -1926,7 +1926,7 @@
           }
         }
 
-        // 39 个五官控制点双线性锚定约束
+        // Active feature controls: eye-only during eye calibration, all features afterward.
         for (const p of pairs) {
           const fc = clamp((p.u - UV_MIN_U) / duCell, 0, cols - 1e-4);
           const fr = clamp((p.v - UV_MIN_V) / dvCell, 0, rows - 1e-4);
@@ -1961,8 +1961,8 @@
         }
       }
 
-      // 3) 精确锁死 UV 鼻翼宽度（无折叠高斯残差微调，保证左右鼻翼外缘像素级压线）
-      if (state.lockNoseWidth) {
+      // 3) Full-face mode only: exact UV nose-width refinement.
+      if (!EYE_FOCUS_ONLY && state.lockNoseWidth) {
         const evalGridAt = (u, v) => {
           const fc = clamp((u - UV_MIN_U) / duCell, 0, cols - 1e-4);
           const fr = clamp((v - UV_MIN_V) / dvCell, 0, rows - 1e-4);
@@ -2004,7 +2004,7 @@
         }
       }
 
-      // 3b) 全部五官控制点硬锚定：眼、眉、鼻、唇与面部轮廓统一约束。
+      // 3b) Hard-anchor only the active feature set; currently the 16 eye-lid/corner points.
       // 主迭代仍负责整体平滑/保形；此处解离散高斯基函数残差，使最终双线性采样位置精确命中锚点。
       const anchorSpecs = ACTIVE_CONTROL_SPECS.filter(spec =>
         uvPts[spec.id] && state.photoControlPts[spec.id] &&
