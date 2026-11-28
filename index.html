@@ -1174,8 +1174,13 @@
         const src=distance(pa,pb),dst=distance(ua,ub),ratio=dst/Math.max(.001,src);
         allPairDistances.push({a,b,photo1024Px:+src.toFixed(2),uv1024Px:+dst.toFixed(2),scaleRatio:+ratio.toFixed(4),distortion:+Math.abs(Math.log(Math.max(1e-6,ratio))).toFixed(4)});
       }
+      // 先剔除整体 UV/照片尺度差异，再比较局部点对相对全局中位尺度的偏离。
+      const ratios=allPairDistances.map(p=>p.scaleRatio).filter(v=>Number.isFinite(v)&&v>0).sort((a,b)=>a-b);
+      const medianScale=ratios.length?(ratios.length%2?ratios[(ratios.length-1)/2]:(ratios[ratios.length/2-1]+ratios[ratios.length/2])*0.5):1;
+      for(const p of allPairDistances)p.relativeScale=+(p.scaleRatio/Math.max(1e-6,medianScale)).toFixed(4),p.distortion=+Math.abs(Math.log(Math.max(1e-6,p.relativeScale))).toFixed(4);
+      for(const p of pairs){p.relativeScale=+(p.scaleRatio/Math.max(1e-6,medianScale)).toFixed(4);p.distortion=+Math.abs(Math.log(Math.max(1e-6,p.relativeScale))).toFixed(4);p.status=p.relativeScale>1.5?'相对跨度偏大':p.relativeScale<0.667?'相对跨度偏小':'相对尺度接近中位数';}
       const sorted=[...allPairDistances].sort((a,b)=>b.distortion-a.distortion);
-      return {schema:'sl-skin-studio-control-point-metrics-v2',canvas:{width:TEX_SIZE,height:TEX_SIZE},sourcePhoto:{width:state.photoW,height:state.photoH,uniformScale:scale,offsetX,offsetY,fit:'contain; aspect ratio preserved'},coordinateNote:'Source points are uniformly scaled and centered on a 1024x1024 reference canvas; target distances are measured in normalized UV pixel coordinates. Distance ratios are diagnostic only: UV surface distortion and 3D head topology mean they are not expected to equal 1 without calibration against the actual SL head mesh.',controlPointCount:pointIds.length,points:Object.fromEntries(pointIds.map(id=>({photo:{x:+to1024(pts[id]).x.toFixed(2),y:+to1024(pts[id]).y.toFixed(2)},uv:{x:+(uv[id].u*TEX_SIZE).toFixed(2),y:+(uv[id].v*TEX_SIZE).toFixed(2)}}))),keyDistances:pairs,allPairDistances,worstPairs:sorted.slice(0,12),warningCount:pairs.filter(p=>p.status!=='比例待头模验证').length};
+      return {schema:'sl-skin-studio-control-point-metrics-v3',canvas:{width:TEX_SIZE,height:TEX_SIZE},sourcePhoto:{width:state.photoW,height:state.photoH,uniformScale:scale,offsetX,offsetY,fit:'contain; aspect ratio preserved'},coordinateNote:'Source points are uniformly scaled and centered on a 1024x1024 reference canvas; target distances are measured in normalized UV pixel coordinates. relativeScale divides each pair scale ratio by the median all-pairs scale, so it diagnoses relative local proportion differences while factoring out global scale. It remains a 2D UV diagnostic, not a physical surface metric; calibrate against the actual SL head mesh before treating it as a fit error.',medianGlobalScale:+medianScale.toFixed(4),controlPointCount:pointIds.length,points:Object.fromEntries(pointIds.map(id=>({photo:{x:+to1024(pts[id]).x.toFixed(2),y:+to1024(pts[id]).y.toFixed(2)},uv:{x:+(uv[id].u*TEX_SIZE).toFixed(2),y:+(uv[id].v*TEX_SIZE).toFixed(2)}}))),keyDistances:pairs,allPairDistances,worstPairs:sorted.slice(0,12),warningCount:pairs.filter(p=>p.status!=='相对尺度接近中位数').length};
     }
 
     function renderControlPointPixelMetrics() {
@@ -1183,7 +1188,7 @@
       const m=calculateControlPointPixelMetrics();
       if(!m){el.textContent='上传照片并检测到五官控制点后自动测算';return;}
       const names={faceHeight:'脸高',cheekWidth:'颧宽',jawWidth:'下颌宽',eyeWidthL:'左眼宽',eyeWidthR:'右眼宽',interocular:'眼间距',eyeHeightL:'左眼高',eyeHeightR:'右眼高',noseWidth:'鼻翼宽',noseLength:'鼻梁至鼻尖',mouthWidth:'嘴宽',mouthHeight:'嘴高'};
-      el.innerHTML=m.keyDistances.map(d=>'<div class="flex justify-between gap-2"><span class="text-slate-400">'+(names[d.id]||d.id)+'</span><span class="font-mono text-slate-200">'+d.source1024Px.toFixed(1)+' → '+d.targetUv1024Px.toFixed(1)+' px <span class="text-cyan-300">×'+d.scaleRatio.toFixed(2)+'</span></span></div>').join('')+'<div class="text-slate-500 pt-1">照片控制点：'+m.controlPointCount+' 个 · 全部点对：'+m.allPairDistances.length+' 组</div><div class="text-amber-300 pt-1">最大比例偏差：'+(m.worstPairs[0]?m.worstPairs[0].distortion.toFixed(3):'—')+' · 需用真实 SL 头模标定，不以比例 1 作为硬目标</div>';
+      el.innerHTML=m.keyDistances.map(d=>'<div class="flex justify-between gap-2"><span class="text-slate-400">'+(names[d.id]||d.id)+'</span><span class="font-mono text-slate-200">'+d.source1024Px.toFixed(1)+' → '+d.targetUv1024Px.toFixed(1)+' px <span class="text-cyan-300">×'+d.scaleRatio.toFixed(2)+'</span></span></div>').join('')+'<div class="text-slate-500 pt-1">照片控制点：'+m.controlPointCount+' 个 · 全部点对：'+m.allPairDistances.length+' 组</div><div class="text-amber-300 pt-1">最大局部尺度偏差：'+(m.worstPairs[0]?m.worstPairs[0].distortion.toFixed(3):'—')+' · 已扣除整体缩放，仍需真实 SL 头模标定</div>';
     }
 
     function renderFaceGeometryMetrics() {
