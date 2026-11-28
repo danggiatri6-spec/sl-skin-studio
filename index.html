@@ -1841,7 +1841,7 @@
         w: s.w * ((s.id === 'noseL' || s.id === 'noseR') && state.lockNoseWidth ? 2.2 : 1.0)
       }));
 
-      // 1) 全局相似变换 + 39 点加权 TPS 光滑初始化
+      // 1) 全局相似变换初始化；仅全脸模式使用 TPS，眼部模式使用 ARAP
       const sim = fitSimilarityUvToPhoto(pairs);
       const regLambda = 0.0004 + (1 - state.lambdaLandmark) * 0.012;
       const evalTps = EYE_FOCUS_ONLY ? (() => [0, 0]) : fitWeightedTPSResidual(pairs, sim, regLambda);
