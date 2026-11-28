@@ -4375,7 +4375,6 @@
         document.getElementById('beautyStatus').textContent=state.photoRetouchPreviewOriginal?'当前显示原始正面照片':'当前显示美颜后的正面照片';
       });
       document.getElementById('choosePhotoBtn').addEventListener('click', () => photoInput.click());
-      document.getElementById('chooseTemplateBtn').addEventListener('click', () => tplInput.click());
       photoInput.addEventListener('change', e => {
         const f = e.target.files && e.target.files[0];
         e.target.value = '';
@@ -4392,6 +4391,7 @@
       // 2) 样板 Skin 上传与拖放
       const tplZone = document.getElementById('templateDropZone');
       const tplInput = document.getElementById('templateFileInput');
+      document.getElementById('chooseTemplateBtn').addEventListener('click', () => tplInput.click());
       tplInput.addEventListener('change', e => {
         const f = e.target.files && e.target.files[0];
         e.target.value = '';
