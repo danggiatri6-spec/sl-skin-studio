@@ -510,6 +510,7 @@
     import { validateBlenderGeometry, buildUvCoverageCanvas, makeBlenderInput } from './public/js/blender-geometry.js';
     import { fitWeightedTPSResidual } from './public/js/photo-uv-mapping.js';
     import { parseLindenBinaryMeshData } from './public/js/llm-parser.js';
+    import { drawClassicEyeAperturePath } from './public/js/eye-aperture-mask.js';
     import { loadImageFile } from './public/js/image-loader.js';
     import { bakeVisibleMeshViewToUv } from './public/js/three-uv-bake.js';
 
@@ -553,19 +554,19 @@
       { id: 'browRM', idx: 334, label: '右眉峰', group: 'brow',  color: '#a78bfa', mirror: 'browLM', u: 0.642, v: 0.160, w: 1.1 },
       { id: 'browRO', idx: 276, label: '右眉尾', group: 'brow',  color: '#a78bfa', mirror: 'browLO', u: 0.725, v: 0.186, w: 1.0 },
       // 双眼 (8)
-      { id: 'eyeLO',  idx: 33,  label: '左外眼角', group: 'eye', color: '#34d399', mirror: 'eyeRO',  u: 0.305, v: 0.224, w: 3.0 },
-      { id: 'eyeLI',  idx: 133, label: '左内眼角', group: 'eye', color: '#34d399', mirror: 'eyeRI',  u: 0.430, v: 0.228, w: 3.0 },
+      { id: 'eyeLO',  idx: 33,  label: '左外眼角', group: 'eye', color: '#34d399', mirror: 'eyeRO',  u: 0.340, v: 0.225, w: 3.0 },
+      { id: 'eyeLI',  idx: 133, label: '左内眼角', group: 'eye', color: '#34d399', mirror: 'eyeRI',  u: 0.409, v: 0.223, w: 3.0 },
       // 上眼睑不再只靠单一中点：每只眼睛用三个沿睑缘分布的采样点描述弧线。
-      { id: 'eyeLT',  idx: 159, label: '左上眼睑中央', group: 'eye', color: '#34d399', mirror: 'eyeRT',  u: 0.368, v: 0.203, w: 4.0 },
-      { id: 'eyeLT1', idx: 158, label: '左上眼睑内侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeRT1', u: 0.398, v: 0.210, w: 3.4 },
-      { id: 'eyeLT2', idx: 160, label: '左上眼睑外侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeRT2', u: 0.338, v: 0.210, w: 3.4 },
-      { id: 'eyeLB',  idx: 145, label: '左下眼睑', group: 'eye', color: '#34d399', mirror: 'eyeRB',  u: 0.368, v: 0.238, w: 1.8 },
-      { id: 'eyeRI',  idx: 362, label: '右内眼角', group: 'eye', color: '#34d399', mirror: 'eyeLI',  u: 0.570, v: 0.228, w: 3.0 },
-      { id: 'eyeRO',  idx: 263, label: '右外眼角', group: 'eye', color: '#34d399', mirror: 'eyeLO',  u: 0.695, v: 0.224, w: 3.0 },
-      { id: 'eyeRT',  idx: 386, label: '右上眼睑中央', group: 'eye', color: '#34d399', mirror: 'eyeLT',  u: 0.632, v: 0.203, w: 4.0 },
-      { id: 'eyeRT1', idx: 385, label: '右上眼睑内侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeLT1', u: 0.602, v: 0.210, w: 3.4 },
-      { id: 'eyeRT2', idx: 387, label: '右上眼睑外侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeLT2', u: 0.662, v: 0.210, w: 3.4 },
-      { id: 'eyeRB',  idx: 374, label: '右下眼睑', group: 'eye', color: '#34d399', mirror: 'eyeLB',  u: 0.632, v: 0.238, w: 1.8 },
+      { id: 'eyeLT',  idx: 159, label: '左上眼睑中央', group: 'eye', color: '#34d399', mirror: 'eyeRT',  u: 0.386, v: 0.221, w: 4.0 },
+      { id: 'eyeLT1', idx: 158, label: '左上眼睑内侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeRT1', u: 0.407, v: 0.219, w: 3.4 },
+      { id: 'eyeLT2', idx: 160, label: '左上眼睑外侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeRT2', u: 0.359, v: 0.221, w: 3.4 },
+      { id: 'eyeLB',  idx: 145, label: '左下眼睑', group: 'eye', color: '#34d399', mirror: 'eyeRB',  u: 0.362, v: 0.228, w: 1.8 },
+      { id: 'eyeRI',  idx: 362, label: '右内眼角', group: 'eye', color: '#34d399', mirror: 'eyeLI',  u: 0.591, v: 0.223, w: 3.0 },
+      { id: 'eyeRO',  idx: 263, label: '右外眼角', group: 'eye', color: '#34d399', mirror: 'eyeLO',  u: 0.660, v: 0.225, w: 3.0 },
+      { id: 'eyeRT',  idx: 386, label: '右上眼睑中央', group: 'eye', color: '#34d399', mirror: 'eyeLT',  u: 0.614, v: 0.221, w: 4.0 },
+      { id: 'eyeRT1', idx: 385, label: '右上眼睑内侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeLT1', u: 0.593, v: 0.219, w: 3.4 },
+      { id: 'eyeRT2', idx: 387, label: '右上眼睑外侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeLT2', u: 0.641, v: 0.221, w: 3.4 },
+      { id: 'eyeRB',  idx: 374, label: '右下眼睑', group: 'eye', color: '#34d399', mirror: 'eyeLB',  u: 0.638, v: 0.228, w: 1.8 },
       // 鼻梁只保留鼻根、鼻尖两个轴向控制点；两点 X 坐标强制相同，确保鼻梁始终垂直。
       { id: 'noseBridge', idx: 168, label: '鼻根', group: 'nose', color: '#22d3ee', mirror: null, u: 0.500, v: 0.215, w: 1.6 },
       { id: 'noseTip', idx: 4, label: '鼻尖', group: 'nose', color: '#22d3ee', mirror: null, u: 0.500, v: 0.318, w: 1.8 },
@@ -2494,73 +2495,6 @@
           outD[o4 + 2] = clamp(lb + hbBase * (1 - aHigh) + hbFace * aHigh, 0, 255);
         }
       }
-    }
-
-    // UV eye-aperture geometry: shape-preserving PCHIP interpolation.
-    // Each lid is x-monotone and cannot overshoot the y-range of adjacent UV anchors.
-    function traceEyeOpeningPath(ctx, uvPts) {
-      const point=id=>{
-        const p=uvPts?.[id];
-        if(!p||!Number.isFinite(p.u)||!Number.isFinite(p.v)) throw new Error('缺少眼裂 UV 控制点：'+id);
-        return {x:p.u*TEX_SIZE,y:p.v*TEX_SIZE};
-      };
-      const tracePchip=(pts,reverse=false,move=true)=>{
-        if(pts.length<2) throw new Error('眼裂曲线控制点不足');
-        for(let i=1;i<pts.length;i++) if(!(pts[i].x>pts[i-1].x)) throw new Error('眼睑 UV 控制点必须按横坐标严格递增');
-        const n=pts.length,h=[],d=[],m=new Array(n).fill(0);
-        for(let i=0;i<n-1;i++){h[i]=pts[i+1].x-pts[i].x;d[i]=(pts[i+1].y-pts[i].y)/h[i];}
-        if(n===2){m[0]=m[1]=d[0];}
-        else{
-          for(let i=1;i<n-1;i++){
-            if(d[i-1]*d[i]<=0){m[i]=0;continue;}
-            const w1=2*h[i]+h[i-1],w2=h[i]+2*h[i-1];
-            m[i]=(w1+w2)/(w1/d[i-1]+w2/d[i]);
-          }
-          const endpoint=(h0,h1,d0,d1)=>{
-            let v=((2*h0+h1)*d0-h0*d1)/(h0+h1);
-            if(v*d0<=0) v=0;
-            else if(d0*d1<0&&Math.abs(v)>Math.abs(3*d0)) v=3*d0;
-            return v;
-          };
-          m[0]=endpoint(h[0],h[1],d[0],d[1]);
-          m[n-1]=endpoint(h[n-2],h[n-3],d[n-2],d[n-3]);
-        }
-        const start=reverse?n-1:0;
-        if(move) ctx.moveTo(pts[start].x,pts[start].y);
-        for(let step=0;step<n-1;step++){
-          const i=reverse?n-2-step:step,j=i+1;
-          const x0=pts[i].x,x1=pts[j].x,dx=h[i];
-          const c1={x:x0+dx/3,y:pts[i].y+m[i]*dx/3};
-          const c2={x:x1-dx/3,y:pts[j].y-m[j]*dx/3};
-          if(reverse) ctx.bezierCurveTo(c2.x,c2.y,c1.x,c1.y,pts[i].x,pts[i].y);
-          else ctx.bezierCurveTo(c1.x,c1.y,c2.x,c2.y,pts[j].x,pts[j].y);
-        }
-      };
-      const drawEye=(upperIds,lowerIds)=>{
-        const upper=upperIds.map(point),lower=lowerIds.map(point);
-        // Upper lid travels outer-to-inner; lower lid returns inner-to-outer.
-        tracePchip(upper,false,true);
-        tracePchip(lower,true,false);
-        ctx.closePath();
-      };
-      ctx.beginPath();
-      drawEye(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI'],['eyeLO','eyeLB','eyeLI']);
-      drawEye(['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO'],
-        ['eyeRI','eyeRB','eyeRO']);
-    }
-
-    function buildEyeOpeningMask(uvPts=getEffectiveUvPts()){
-      const canvas=makeCanvas(TEX_SIZE,TEX_SIZE);
-      const ctx=canvas.getContext('2d',{willReadFrequently:true});
-      ctx.clearRect(0,0,TEX_SIZE,TEX_SIZE);
-      ctx.fillStyle='#fff';
-      traceEyeOpeningPath(ctx,uvPts);
-      ctx.fill();
-      const rgba=ctx.getImageData(0,0,TEX_SIZE,TEX_SIZE).data;
-      const mask=new Uint8Array(TEX_SIZE*TEX_SIZE);
-      // Sample pixel centers and discard antialias fringe: aperture never grows past its UV curve.
-      for(let p=0;p<mask.length;p++) if(rgba[p*4+3]>=250) mask[p]=1;
-      return mask;
     }
 
     function bakeAllTextures() {
@@ -4802,44 +4736,23 @@
         });
       });
 
-      // Eye geometry is authored only by the UV landmarks. Every spline segment
-      // interpolates its endpoints exactly; Bezier handles are clamped to the
-      // landmark bounding box so the contour cannot bulge beyond the controls.
-      function traceEyeOpeningPath(ctx, uvPts) {
-        const point = id => {
-          const p=uvPts[id];
-          if(!p || !Number.isFinite(p.u) || !Number.isFinite(p.v)) throw new Error('缺少眼裂控制点：'+id);
-          return {x:p.u*TEX_SIZE,y:p.v*TEX_SIZE};
-        };
-        const drawClosedSpline = ids => {
-          const pts=ids.map(point), n=pts.length;
-          const xs=pts.map(p=>p.x), ys=pts.map(p=>p.y);
-          const bounds={minX:Math.min(...xs),maxX:Math.max(...xs),minY:Math.min(...ys),maxY:Math.max(...ys)};
-          const clampHandle=p=>({x:clamp(p.x,bounds.minX,bounds.maxX),y:clamp(p.y,bounds.minY,bounds.maxY)});
-          ctx.moveTo(pts[0].x,pts[0].y);
-          for(let i=0;i<n;i++){
-            const p0=pts[i],p1=pts[(i+1)%n],prev=pts[(i+n-1)%n],next=pts[(i+2)%n];
-            const c1=clampHandle({x:p0.x+(p1.x-prev.x)/6,y:p0.y+(p1.y-prev.y)/6});
-            const c2=clampHandle({x:p1.x-(next.x-p0.x)/6,y:p1.y-(next.y-p0.y)/6});
-            ctx.bezierCurveTo(c1.x,c1.y,c2.x,c2.y,p1.x,p1.y);
-          }
-          ctx.closePath();
-        };
-        ctx.beginPath();
-        // 顺序：外眼角 -> 上睑外侧弧点 -> 上睑中央 -> 上睑内侧弧点
-        // -> 内眼角 -> 下睑中央。右眼按镜像方向排列。
-        drawClosedSpline(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB']);
-        drawClosedSpline(['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO','eyeRB']);
+      // One authoritative eye aperture path, sourced from official classic avatar mesh boundaries.
+      // The official 9-vertex contour is Chaikin-smoothed twice; the result remains inside the
+      // anchor envelope and is exactly mirrored. Landmark edits deform the contour without overshoot.
+      function traceEyeOpeningPath(ctx, uvPts = getEffectiveUvPts()) {
+        drawClassicEyeAperturePath(ctx, TEX_SIZE, uvPts, 2);
       }
 
       function buildEyeOpeningMask(uvPts = getEffectiveUvPts()) {
-        const canvas=makeCanvas(TEX_SIZE,TEX_SIZE),ctx=canvas.getContext('2d',{willReadFrequently:true});
-        ctx.fillStyle='#fff';
-        traceEyeOpeningPath(ctx,uvPts);
+        const canvas = makeCanvas(TEX_SIZE, TEX_SIZE);
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        traceEyeOpeningPath(ctx, uvPts);
+        ctx.fillStyle = '#fff';
         ctx.fill();
-        const rgba=ctx.getImageData(0,0,TEX_SIZE,TEX_SIZE).data;
-        const mask=new Uint8Array(TEX_SIZE*TEX_SIZE);
-        for(let p=0;p<mask.length;p++) if(rgba[p*4+3]>127) mask[p]=1;
+        const rgba = ctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE).data;
+        const mask = new Uint8Array(TEX_SIZE * TEX_SIZE);
+        // Keep fully covered pixel centers only; antialias fringe can never enlarge the aperture.
+        for (let p = 0; p < mask.length; p++) if (rgba[p * 4 + 3] >= 250) mask[p] = 1;
         return mask;
       }
 
