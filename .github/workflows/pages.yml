@@ -43,6 +43,10 @@ jobs:
         with:
           path: .
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+      # GitHub Actions artifact listing can lag behind upload finalization.
+      # Wait briefly so deploy-pages can discover the just-uploaded Pages artifact.
+      - name: Wait for Pages artifact indexing
+        run: sleep 15
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
