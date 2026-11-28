@@ -768,42 +768,48 @@
     // Load the official classic SL head mesh once, then bind the app's UV landmarks
     // to real mesh triangles. This is diagnostic groundwork for camera-projection baking;
     // it deliberately does not replace the current bake until the camera fit is validated.
+    function refreshNativeHeadUvBindings(uvPts = getEffectiveUvPts()) {
+      if (!state.nativeHeadMesh) return null;
+      const meshLandmarks = Object.fromEntries(CONTROL_POINTS_SPEC.map(spec => [
+        spec.id, { u: uvPts[spec.id].u, v: 1 - uvPts[spec.id].v }
+      ]));
+      const bindings = bindUvLandmarks(state.nativeHeadMesh, meshLandmarks);
+      const entries = Object.entries(bindings);
+      const found = entries.filter(([, binding]) => binding.found).length;
+      const ambiguous = entries.filter(([, binding]) => binding.found && binding.ambiguous).length;
+      state.nativeHeadUvBindings = bindings;
+      state.nativeHeadMeshDiagnostics = {
+        source: 'Second Life Viewer official avatar_head.llm',
+        vertexCount: state.nativeHeadMesh.vertexCount,
+        triangleCount: state.nativeHeadMesh.triangleCount,
+        landmarkCount: entries.length,
+        boundLandmarks: found,
+        missingLandmarks: entries.filter(([, binding]) => !binding.found).map(([id]) => id),
+        ambiguousLandmarks: entries.filter(([, binding]) => binding.found && binding.ambiguous).map(([id]) => id),
+        ambiguousCount: ambiguous
+      };
+      return state.nativeHeadMeshDiagnostics;
+    }
+
     async function ensureNativeSlHeadMesh() {
-      if (state.nativeHeadMesh && state.nativeHeadUvBindings) return state.nativeHeadMeshDiagnostics;
-      if (!state.nativeHeadMeshPromise) {
-        state.nativeHeadMeshPromise = (async () => {
-          const sourceUrl = 'https://raw.githubusercontent.com/secondlife/viewer/cf5868712b8a6cad93f7bdca550206a318f6c7fa/indra/newview/character/avatar_head.llm';
-          const response = await fetch(sourceUrl, { cache: 'force-cache' });
-          if (!response.ok) throw new Error(`官方 SL 头模下载失败：HTTP ${response.status}`);
-          const mesh = parseLindenMesh(await response.arrayBuffer());
-          const uvPts = getEffectiveUvPts();
-          const meshLandmarks = Object.fromEntries(CONTROL_POINTS_SPEC.map(spec => [
-            spec.id, { u: uvPts[spec.id].u, v: 1 - uvPts[spec.id].v }
-          ]));
-          const bindings = bindUvLandmarks(mesh, meshLandmarks);
-          const entries = Object.entries(bindings);
-          const found = entries.filter(([, binding]) => binding.found).length;
-          const ambiguous = entries.filter(([, binding]) => binding.found && binding.ambiguous).length;
-          state.nativeHeadMesh = mesh;
-          state.nativeHeadUvBindings = bindings;
-          state.nativeHeadMeshDiagnostics = {
-            source: 'Second Life Viewer official avatar_head.llm',
-            vertexCount: mesh.vertexCount,
-            triangleCount: mesh.triangleCount,
-            landmarkCount: entries.length,
-            boundLandmarks: found,
-            missingLandmarks: entries.filter(([, binding]) => !binding.found).map(([id]) => id),
-            ambiguousLandmarks: entries.filter(([, binding]) => binding.found && binding.ambiguous).map(([id]) => id),
-            ambiguousCount: ambiguous
-          };
-          console.info('Native SL head mesh loaded; UV landmark binding diagnostics:', state.nativeHeadMeshDiagnostics);
-          return state.nativeHeadMeshDiagnostics;
-        })().catch(error => {
-          state.nativeHeadMeshPromise = null;
-          throw error;
-        });
+      if (!state.nativeHeadMesh) {
+        if (!state.nativeHeadMeshPromise) {
+          state.nativeHeadMeshPromise = (async () => {
+            const sourceUrl = 'https://raw.githubusercontent.com/secondlife/viewer/cf5868712b8a6cad93f7bdca550206a318f6c7fa/indra/newview/character/avatar_head.llm';
+            const response = await fetch(sourceUrl, { cache: 'force-cache' });
+            if (!response.ok) throw new Error(`官方 SL 头模下载失败：HTTP ${response.status}`);
+            state.nativeHeadMesh = parseLindenMesh(await response.arrayBuffer());
+            return state.nativeHeadMesh;
+          })().catch(error => {
+            state.nativeHeadMeshPromise = null;
+            throw error;
+          });
+        }
+        await state.nativeHeadMeshPromise;
       }
-      return state.nativeHeadMeshPromise;
+      const diagnostics = refreshNativeHeadUvBindings();
+      console.info('Native SL head mesh loaded; UV landmark binding diagnostics:', diagnostics);
+      return diagnostics;
     }
 
         // =========================================================================
@@ -2659,6 +2665,8 @@
       const cmpD = cmpImg.data;
 
       const uvPts = getEffectiveUvPts();
+      // Keep real-mesh landmark bindings synchronized with every manual UV edit.
+      if (state.nativeHeadMesh) refreshNativeHeadUvBindings(uvPts);
       const simPairs = CONTROL_POINTS_SPEC.map(s => ({
         id: s.id,
         u: uvPts[s.id].u, v: uvPts[s.id].v,
