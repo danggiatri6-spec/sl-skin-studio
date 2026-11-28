@@ -3206,6 +3206,8 @@
 
       t.scene.add(wrapper);
       t.modelRoot = wrapper;
+      const blenderExportButton = document.getElementById('exportBlenderInputBtn');
+      if (blenderExportButton) blenderExportButton.disabled = false;
 
       // 自动解算正面朝向
       const autoYaw = detectFrontYawFromUV(wrapper);
