@@ -12,7 +12,7 @@ const mesh={vertexCount:6,triangleCount:2,positions,normals,
 const coords=[
  {p:[-1,-1,0],id:'a'}, {p:[1,-1,0],id:'b'},
  {p:[1,1,0],id:'c'}, {p:[-1,1,0],id:'d'},
- {p:[0,0,1],id:'e'}, {p:[0.3,-0.2,0],id:'f'}
+ {p:[0,0,1],id:'e'}, {p:[0,0,-1],id:'f'}
 ];
 const bindings={},photoPoints={};
 for(let i=0;i<coords.length;i++){
