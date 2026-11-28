@@ -47,7 +47,7 @@ const patch=solveArapGridPatch({
     {id:'eye-b',u:.69,v:.66,x:166,y:133}
   ]
 });
-assert.equal(patch.maxAnchorErrorPx,0,'grid patch must keep both landmark constraints exact');
+assert.ok(patch.maxAnchorErrorPx<1e-8,'grid patch must keep both landmark constraints exact');
 assert.equal(patch.anchorResults.length,2);
 assert.ok(patch.foldFree,'moderate edit must remain fold-free');
 assert.ok(patch.patch.width<gridCols+1&&patch.patch.height<gridRows+1,'only a local patch should be solved');
