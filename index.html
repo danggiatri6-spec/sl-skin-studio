@@ -563,8 +563,8 @@
       { id: 'eyeLB',  idx: 145, label: '左下眼睑', group: 'eye', color: '#34d399', mirror: 'eyeRB',  u: 0.362, v: 0.228, w: 1.8 },
       { id: 'eyeRI',  idx: 362, label: '右内眼角', group: 'eye', color: '#34d399', mirror: 'eyeLI',  u: 0.591, v: 0.223, w: 3.0 },
       { id: 'eyeRO',  idx: 263, label: '右外眼角', group: 'eye', color: '#34d399', mirror: 'eyeLO',  u: 0.660, v: 0.225, w: 3.0 },
-      { id: 'eyeRT',  idx: 386, label: '右上眼睑中央', group: 'eye', color: '#34d399', mirror: 'eyeLT',  u: 0.614, v: 0.221, w: 4.0 },
-      { id: 'eyeRT1', idx: 385, label: '右上眼睑内侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeLT1', u: 0.593, v: 0.219, w: 3.4 },
+      { id: 'eyeRT',  idx: 386, label: '右上眼睑中央', group: 'eye', color: '#34d399', mirror: 'eyeLT',  u: 0.613, v: 0.221, w: 4.0 },
+      { id: 'eyeRT1', idx: 385, label: '右上眼睑内侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeLT1', u: 0.592, v: 0.219, w: 3.4 },
       { id: 'eyeRT2', idx: 387, label: '右上眼睑外侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeLT2', u: 0.641, v: 0.221, w: 3.4 },
       { id: 'eyeRB',  idx: 374, label: '右下眼睑', group: 'eye', color: '#34d399', mirror: 'eyeLB',  u: 0.638, v: 0.228, w: 1.8 },
       // 鼻梁只保留鼻根、鼻尖两个轴向控制点；两点 X 坐标强制相同，确保鼻梁始终垂直。
@@ -784,7 +784,7 @@
       }
       // 每一组成对控制点严格关于 SL UV 中线 U=0.5 镜像，V 完全相同。
       for (const spec of CONTROL_POINTS_SPEC) {
-        if (!spec.mirror || spec.id > spec.mirror) continue;
+        if (!spec.mirror || spec.id > spec.mirror || spec.group === 'eye') continue;
         const a=out[spec.id],b=out[spec.mirror];
         if(!a||!b)continue;
         const half=(Math.abs(a.u-0.5)+Math.abs(b.u-0.5))*0.5;
