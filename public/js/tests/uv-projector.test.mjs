@@ -45,3 +45,29 @@ assert.equal(hidden.written, 0);
 assert.ok(hidden.rejectedOcclusion > 0);
 assert.throws(() => bakeProjectedView({}), /dimensions/);
 console.log('UV projection bake tests passed');
+
+import { featherProjectedAlpha } from '../uv-projector.js';
+
+// A hard projected edge becomes a soft UV-space alpha ramp; RGB is padded locally,
+// while a protected eye aperture remains completely transparent.
+{
+  const size = 12, count = size * size;
+  const pixels = new Uint8ClampedArray(count * 4);
+  const coverage = new Uint8Array(count);
+  const alpha = new Float32Array(count);
+  for (let y = 4; y <= 7; y++) for (let x = 4; x <= 7; x++) {
+    const p = y * size + x, o = p * 4;
+    coverage[p] = 1; alpha[p] = 1;
+    pixels[o] = 210; pixels[o + 1] = 130; pixels[o + 2] = 100; pixels[o + 3] = 255;
+  }
+  const blocked = new Uint8Array(count);
+  blocked[5 * size + 8] = 1;
+  const result = featherProjectedAlpha({pixels,coverage,alpha,outputSize:size,radius:1.2,blockedMask:blocked});
+  assert.ok(result.alpha[4 * size + 3] > 0.05 && result.alpha[4 * size + 3] < 0.95,
+    'outside edge must receive a gradual alpha transition');
+  assert.equal(result.alpha[5 * size + 8], 0, 'protected eye aperture must remain clear');
+  assert.equal(result.pixels[(4 * size + 3) * 4], 210,
+    'feather band must use nearby edge color rather than black');
+  assert.equal(result.coverage[4 * size + 3], 1, 'feather band must have valid padded color');
+}
+console.log('UV-space alpha feathering tests passed');
