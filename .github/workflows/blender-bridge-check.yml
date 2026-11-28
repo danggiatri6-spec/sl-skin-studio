@@ -11,7 +11,7 @@ on:
   pull_request:
     paths:
       - "index.html"
-      - "public/js/blender-geometry.js"
+      - "public/js/**"
       - "tools/blender/**"
       - ".github/workflows/blender-bridge-check.yml"
   workflow_dispatch:
