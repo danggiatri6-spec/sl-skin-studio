@@ -46,6 +46,14 @@ jobs:
         run: |
           node --check public/js/llm-parser.js
           node public/js/tests/llm-parser.test.mjs
+      - name: Parse real official Second Life avatar meshes
+        run: |
+          mkdir -p /tmp/sl-classic
+          BASE="https://raw.githubusercontent.com/secondlife/viewer/cf5868712b8a6cad93f7bdca550206a318f6c7fa/indra/newview/character"
+          curl --fail --location --retry 3 "$BASE/avatar_head.llm" -o /tmp/sl-classic/avatar_head.llm
+          curl --fail --location --retry 3 "$BASE/avatar_upper_body.llm" -o /tmp/sl-classic/avatar_upper_body.llm
+          curl --fail --location --retry 3 "$BASE/avatar_lower_body.llm" -o /tmp/sl-classic/avatar_lower_body.llm
+          node public/js/tests/official-llm.test.mjs /tmp/sl-classic/avatar_head.llm /tmp/sl-classic/avatar_upper_body.llm /tmp/sl-classic/avatar_lower_body.llm
       - name: Check image loader syntax and TGA fixtures
         run: |
           node --check public/js/image-loader.js
