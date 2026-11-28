@@ -2805,19 +2805,47 @@
       // The TPS grid is retained above only for diagnostics/comparison; it must never
       // become the final skin when native 3D projection is unavailable. Its extrapolation
       // across the broad UV domain is the source of the visible sideways face stretch.
+      // Preserve the constrained 2D result as a guarded fallback. It may be
+      // restored only when the full UV grid has exact anchors and no folded cells.
+      const legacyFallback = {
+        pixels: new Uint8ClampedArray(outD),
+        faceRgb: new Uint8ClampedArray(faceRgbBuf),
+        mask: new Float32Array(uvMask)
+      };
+      const legacyFallbackSafe = !!state.landmarkAnchorMetrics?.constraintsSatisfied &&
+        state.landmarkAnchorMetrics?.foldFree === true &&
+        bakeDiag.mappedPixels >= 100;
       let legacyWarpPixelsDiscarded = 0;
-      for (let p = 0; p < uvMask.length; p++) {
-        if (uvMask[p] <= 0) continue;
-        const o = p * 4;
-        outD[o] = baseD[o];
-        outD[o + 1] = baseD[o + 1];
-        outD[o + 2] = baseD[o + 2];
-        faceRgbBuf[o] = 0;
-        faceRgbBuf[o + 1] = 0;
-        faceRgbBuf[o + 2] = 0;
-        uvMask[p] = 0;
-        legacyWarpPixelsDiscarded++;
-      }
+      const clearLegacyWarp = () => {
+        for (let p = 0; p < uvMask.length; p++) {
+          if (uvMask[p] <= 0) continue;
+          const o = p * 4;
+          outD[o] = baseD[o];
+          outD[o + 1] = baseD[o + 1];
+          outD[o + 2] = baseD[o + 2];
+          faceRgbBuf[o] = 0;
+          faceRgbBuf[o + 1] = 0;
+          faceRgbBuf[o + 2] = 0;
+          uvMask[p] = 0;
+          legacyWarpPixelsDiscarded++;
+        }
+      };
+      const restoreLegacyFallback = reason => {
+        if (!legacyFallbackSafe) return false;
+        outD.set(legacyFallback.pixels);
+        faceRgbBuf.set(legacyFallback.faceRgb);
+        uvMask.set(legacyFallback.mask);
+        state.cameraProjectionDiagnostics = {
+          mode:'guarded-constrained-2d-fallback',
+          reason,
+          anchorConstraintsSatisfied:true,
+          foldFree:true,
+          mappedPixels:bakeDiag.mappedPixels
+        };
+        console.warn('Native SL camera projection unavailable; restored fold-safe constrained UV mapping:',state.cameraProjectionDiagnostics);
+        return true;
+      };
+      clearLegacyWarp();
 
       // FINAL PHOTO PATH: native SL head-surface projection only. Never silently
       // fall back to the 2D TPS warp, which stretches cheeks and outer-face regions.
@@ -2938,6 +2966,15 @@
             legacyWarpPixelsDiscarded
           };
           console.warn('Native SL camera projection rejected; kept the undistorted base texture:', projectionError);
+        }
+      } else {
+        restoreLegacyFallback('Native SL head mesh, UV bindings, or photo face mask unavailable');
+      }
+      if (state.cameraProjectionDiagnostics?.mode === 'base-template-only-projection-rejected') {
+        const restored = restoreLegacyFallback(state.cameraProjectionDiagnostics.reason);
+        if (!restored && legacyFallbackSafe === false) {
+          state.cameraProjectionDiagnostics.fallbackRejectedReason =
+            'Constrained UV fallback rejected: hard-anchor or fold-safety diagnostics did not pass';
         }
       }
 
