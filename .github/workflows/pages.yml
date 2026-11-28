@@ -32,6 +32,8 @@ jobs:
           mkdir -p public/models/secondlife-classic
           BASE="https://raw.githubusercontent.com/secondlife/viewer/cf5868712b8a6cad93f7bdca550206a318f6c7fa/indra/newview/character"
           curl --fail --location --retry 3 "$BASE/avatar_head.llm" -o public/models/secondlife-classic/avatar_head.llm
+          curl --fail --location --retry 3 "$BASE/avatar_upper_body.llm" -o public/models/secondlife-classic/avatar_upper_body.llm
+          curl --fail --location --retry 3 "$BASE/avatar_lower_body.llm" -o public/models/secondlife-classic/avatar_lower_body.llm
           curl --fail --location --retry 3 "$BASE/avatar_lad.xml" -o public/models/secondlife-classic/avatar_lad.xml
           curl --fail --location --retry 3 "$BASE/avatar_skeleton.xml" -o public/models/secondlife-classic/avatar_skeleton.xml
           printf '%s\n' "Source: https://github.com/secondlife/viewer/tree/develop/indra/newview/character" "Classic Linden avatar resources. The .llm head mesh is parsed by the app's native LLM loader." > public/models/secondlife-classic/SOURCE.txt
