@@ -2089,12 +2089,7 @@
         maxErrorPx:eyeAnchorErrors.length?Math.max(...eyeAnchorErrors.map(x=>x.errorPx)):null,
         points:eyeAnchorErrors
       };
-      const eyeMetricEl=document.getElementById('controlPointPixelMetrics');
-      if(eyeMetricEl){
-        const errText=state.eyeAnchorMetrics.maxErrorPx===null?'未锁定':state.eyeAnchorMetrics.maxErrorPx.toFixed(3)+' px';
-        eyeMetricEl.insertAdjacentHTML('beforeend','<div class="text-emerald-300 pt-1">双眼 UV 锚点锁定：'+state.eyeAnchorMetrics.count+'/12 · 最大误差 '+errText+'</div>');
-      }
-      console.info('SL eye UV hard-anchor residual (photo px):',state.eyeAnchorMetrics);
+      console.info('SL eye UV hard-anchor residual before fold safety (photo px):',state.eyeAnchorMetrics);
 
       // 3c) Eye-anchor RBF can reintroduce folds after the Local-Global solve.
       // Backtrack the complete deformation toward the orientation-preserving
@@ -2151,6 +2146,12 @@
         console.warn('Eye warp fold prevention reduced anchor deformation:',state.eyeAnchorMetrics);
       } else {
         state.eyeAnchorMetrics.foldSafeBlend=1;
+      }
+
+      const eyeMetricEl=document.getElementById('controlPointPixelMetrics');
+      if(eyeMetricEl){
+        const errText=state.eyeAnchorMetrics.maxErrorPx===null?'未锁定':state.eyeAnchorMetrics.maxErrorPx.toFixed(3)+' px';
+        eyeMetricEl.insertAdjacentHTML('beforeend','<div class="text-emerald-300 pt-1">双眼 UV 锚点：'+state.eyeAnchorMetrics.count+'/12 · 最大误差 '+errText+' · 折叠安全系数 '+acceptedWarpBlend.toFixed(3)+'</div>');
       }
 
       state.gridX = gx;
