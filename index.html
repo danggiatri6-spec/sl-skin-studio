@@ -4745,21 +4745,25 @@
           if (!p || !Number.isFinite(p.u) || !Number.isFinite(p.v)) throw new Error('缺少眼眶控制点：' + id);
           return {x:p.u*TEX_SIZE,y:(1-p.v)*TEX_SIZE};
         };
-        const drawEye = (ids, upper, lowerId) => {
-          const raw=ids.map(get);
-          // 黑色眼裂蒙版必须严格受 UV 控制点轮廓约束，不允许额外缩放或外扩。
-          // 每个曲线端点/控制柄直接取对应 UV 控制点；曲线不会使用控制点包围盒之外的坐标。
-          const q=Object.fromEntries(ids.map((id,i)=>[id,{x:raw[i].x,y:raw[i].y}]));
+        const drawEye = ids => {
+          // 六个点全部是眼裂边界上的真实经过点，不再把其中任何一点当作贝塞尔控制柄。
+          // 相邻点的中点作为曲线段端点，当前控制点作为二次曲线控制柄；
+          // 每段曲线在 t=0.5 时必经当前控制点，整条闭合曲线经过全部六点。
+          const p=ids.map(get);
+          const midpoint=(a,b)=>({x:(a.x+b.x)*0.5,y:(a.y+b.y)*0.5});
+          const first=midpoint(p[p.length-1],p[0]);
           ctx.beginPath();
-          ctx.moveTo(q[upper[0]].x,q[upper[0]].y);
-          ctx.quadraticCurveTo(q[upper[1]].x,q[upper[1]].y,q[upper[2]].x,q[upper[2]].y);
-          ctx.quadraticCurveTo(q[upper[3]].x,q[upper[3]].y,q[upper[4]].x,q[upper[4]].y);
-          ctx.quadraticCurveTo(q[lowerId].x,q[lowerId].y,q[upper[0]].x,q[upper[0]].y);
-          ctx.closePath(); ctx.fill();
+          ctx.moveTo(first.x,first.y);
+          for(let i=0;i<p.length;i++){
+            const next=midpoint(p[i],p[(i+1)%p.length]);
+            ctx.quadraticCurveTo(p[i].x,p[i].y,next.x,next.y);
+          }
+          ctx.closePath();
+          ctx.fill();
         };
         ctx.fillStyle='#fff';
-        drawEye(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB'],['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI'],'eyeLB');
-        drawEye(['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO','eyeRB'],['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO'],'eyeRB');
+        drawEye(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB']);
+        drawEye(['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO','eyeRB']);
         const alpha=ctx.getImageData(0,0,TEX_SIZE,TEX_SIZE).data, mask=new Uint8Array(TEX_SIZE*TEX_SIZE);
         for(let p=0;p<mask.length;p++) if(alpha[p*4+3]>127) mask[p]=1;
         return mask;
