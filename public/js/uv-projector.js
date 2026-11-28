@@ -1,0 +1,81 @@
+// Deterministic camera-view -> existing SL UV texture baker.
+// UVs are never regenerated. Input UV coordinates use the LLM bottom-left origin;
+// projected camera coordinates use top-left image origin and positive camera depth.
+export function bakeProjectedView({
+  sourcePixels, sourceWidth, sourceHeight,
+  uvs, projected, indices, outputSize = 1024,
+  cameraDepth = null, depthTolerance = 0.015,
+  viewMask = null
+}) {
+  const positiveInt = (n) => Number.isInteger(n) && n > 0;
+  if (!positiveInt(sourceWidth) || !positiveInt(sourceHeight) || !positiveInt(outputSize)) {
+    throw new Error('Image dimensions and outputSize must be positive integers');
+  }
+  if (!(sourcePixels instanceof Uint8Array || sourcePixels instanceof Uint8ClampedArray) ||
+      sourcePixels.length !== sourceWidth * sourceHeight * 4) throw new Error('sourcePixels must be RGBA');
+  if (!uvs || uvs.length % 2) throw new Error('uvs must contain pairs');
+  const vertexCount = uvs.length / 2;
+  if (!projected || projected.length !== vertexCount * 3) throw new Error('projected must contain x,y,depth per vertex');
+  if (!indices || indices.length % 3) throw new Error('indices must contain triangles');
+  if (cameraDepth && cameraDepth.length !== sourceWidth * sourceHeight) throw new Error('cameraDepth dimensions mismatch');
+  if (viewMask && viewMask.length !== sourceWidth * sourceHeight) throw new Error('viewMask dimensions mismatch');
+
+  const out = new Uint8ClampedArray(outputSize * outputSize * 4);
+  const coverage = new Uint8Array(outputSize * outputSize);
+  const uvDepth = new Float32Array(outputSize * outputSize);
+  uvDepth.fill(Infinity);
+  let written = 0, rejectedOcclusion = 0;
+
+  const edge = (ax, ay, bx, by, px, py) => (px - ax) * (by - ay) - (py - ay) * (bx - ax);
+  for (let t = 0; t < indices.length; t += 3) {
+    const ia = indices[t], ib = indices[t + 1], ic = indices[t + 2];
+    if (ia >= vertexCount || ib >= vertexCount || ic >= vertexCount) throw new Error('triangle index out of range');
+    const au = uvs[ia * 2] * outputSize;
+    const av = (1 - uvs[ia * 2 + 1]) * outputSize;
+    const bu = uvs[ib * 2] * outputSize;
+    const bv = (1 - uvs[ib * 2 + 1]) * outputSize;
+    const cu = uvs[ic * 2] * outputSize;
+    const cv = (1 - uvs[ic * 2 + 1]) * outputSize;
+    const area = edge(au, av, bu, bv, cu, cv);
+    if (!Number.isFinite(area) || Math.abs(area) < 1e-8) continue;
+    const minX = Math.max(0, Math.floor(Math.min(au, bu, cu)));
+    const maxX = Math.min(outputSize - 1, Math.ceil(Math.max(au, bu, cu)) - 1);
+    const minY = Math.max(0, Math.floor(Math.min(av, bv, cv)));
+    const maxY = Math.min(outputSize - 1, Math.ceil(Math.max(av, bv, cv)) - 1);
+    const ax = projected[ia * 3], ay = projected[ia * 3 + 1], az = projected[ia * 3 + 2];
+    const bx = projected[ib * 3], by = projected[ib * 3 + 1], bz = projected[ib * 3 + 2];
+    const cx = projected[ic * 3], cy = projected[ic * 3 + 1], cz = projected[ic * 3 + 2];
+    for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
+      const px = x + 0.5, py = y + 0.5, p = y * outputSize + x;
+      const wa = edge(bu, bv, cu, cv, px, py) / area;
+      const wb = edge(cu, cv, au, av, px, py) / area;
+      const wc = 1 - wa - wb;
+      if (wa < -1e-6 || wb < -1e-6 || wc < -1e-6) continue;
+      const sx = wa * ax + wb * bx + wc * cx;
+      const sy = wa * ay + wb * by + wc * cy;
+      const depth = wa * az + wb * bz + wc * cz;
+      if (![sx, sy, depth].every(Number.isFinite) || depth <= 0) continue;
+      const ix = Math.round(sx), iy = Math.round(sy);
+      if (ix < 0 || iy < 0 || ix >= sourceWidth || iy >= sourceHeight) continue;
+      const cameraIndex = iy * sourceWidth + ix;
+      if (viewMask && !viewMask[cameraIndex]) continue;
+      if (cameraDepth) {
+        const observed = cameraDepth[cameraIndex];
+        if (!Number.isFinite(observed) || observed <= 0 || Math.abs(observed - depth) > depthTolerance * Math.max(1, depth)) {
+          rejectedOcclusion++;
+          continue;
+        }
+      }
+      if (depth >= uvDepth[p]) continue;
+      const src = cameraIndex * 4, dst = p * 4;
+      out[dst] = sourcePixels[src];
+      out[dst + 1] = sourcePixels[src + 1];
+      out[dst + 2] = sourcePixels[src + 2];
+      out[dst + 3] = sourcePixels[src + 3];
+      uvDepth[p] = depth;
+      if (!coverage[p]) written++;
+      coverage[p] = 1;
+    }
+  }
+  return { pixels: out, coverage, uvDepth, written, rejectedOcclusion, outputSize };
+}
