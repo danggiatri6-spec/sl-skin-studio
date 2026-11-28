@@ -39,6 +39,10 @@ jobs:
         run: |
           node --check public/js/eye-aperture-mask.js
           node public/js/tests/eye-aperture-mask.test.mjs
+      - name: Check independent feature transforms
+        run: |
+          node --check public/js/feature-transform.js
+          node public/js/tests/feature-transform.test.mjs
       - name: Check UV projection and image loading
         run: |
           node --check public/js/uv-projector.js
