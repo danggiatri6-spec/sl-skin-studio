@@ -4737,9 +4737,10 @@
         });
       });
 
-      // Eye aperture is a strict polygon in the same top-left pixel coordinate
-      // system used by the UV editor, landmark overlay and texture baking loop.
-      // No curve expansion, ellipse padding, coordinate flip or inferred eye radius.
+      // Eye aperture follows a smooth, landmark-interpolating closed contour.
+      // Quadratic segments run from midpoint to midpoint and pass through each
+      // landmark at t=0.5. This avoids the triangular straight-line upper lid.
+      // The path remains inside the convex hull of its control points: no padding.
       function buildEyeOpeningMask(uvPts = getEffectiveUvPts()) {
         const canvas = makeCanvas(TEX_SIZE, TEX_SIZE);
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -4750,9 +4751,14 @@
         };
         const drawEye = ids => {
           const points = ids.map(get);
+          const midpoint = (a,b) => ({x:(a.x+b.x)*0.5,y:(a.y+b.y)*0.5});
+          const first = midpoint(points[points.length-1],points[0]);
           ctx.beginPath();
-          ctx.moveTo(points[0].x, points[0].y);
-          for (let i=1;i<points.length;i++) ctx.lineTo(points[i].x,points[i].y);
+          ctx.moveTo(first.x,first.y);
+          for(let i=0;i<points.length;i++){
+            const next=midpoint(points[i],points[(i+1)%points.length]);
+            ctx.quadraticCurveTo(points[i].x,points[i].y,next.x,next.y);
+          }
           ctx.closePath();
           ctx.fill();
         };
@@ -4764,7 +4770,6 @@
         for(let p=0;p<mask.length;p++) if(alpha[p*4+3]>127) mask[p]=1;
         return mask;
       }
-
       function applyEyeOpeningBlackFill(imageData, uvPts = getEffectiveUvPts()) {
         const eyeMask=buildEyeOpeningMask(uvPts), d=imageData.data;
         for(let p=0;p<eyeMask.length;p++) if(eyeMask[p]) { const o=p*4; d[o]=0; d[o+1]=0; d[o+2]=0; }
