@@ -73,25 +73,33 @@ function buildEdges(triangles){
   return [...map.values()];
 }
 function rotate(v,c,s){return [c*v[0]-s*v[1],s*v[0]+c*v[1]];}
-function solveCg(diag,adj,rhs,fixedMask,maxIterations=1200,tolerance=1e-10){
-  const n=rhs.length,x=new Float64Array(n),r=new Float64Array(n),p=new Float64Array(n),ap=new Float64Array(n);
+function solveCg(diag,adj,rhs,fixedMask,maxIterations=800,tolerance=1e-9){
+  const n=rhs.length,x=new Float64Array(n),r=new Float64Array(n),z=new Float64Array(n),p=new Float64Array(n),ap=new Float64Array(n);
   const apply=(v,out)=>{
     for(let i=0;i<n;i++){
       if(fixedMask[i]){out[i]=v[i];continue;}
-      let z=diag[i]*v[i];
-      for(const [j,w] of adj[i])if(!fixedMask[j])z-=w*v[j];
-      out[i]=z;
+      let value=diag[i]*v[i];
+      for(const [j,w] of adj[i])if(!fixedMask[j])value-=w*v[j];
+      out[i]=value;
     }
   };
-  for(let i=0;i<n;i++)if(!fixedMask[i])r[i]=p[i]=rhs[i];
-  let rr=0;for(let i=0;i<n;i++)rr+=r[i]*r[i];
-  const initial=Math.sqrt(rr)||1;
-  for(let it=0;it<maxIterations&&Math.sqrt(rr)>tolerance*initial;it++){
+  for(let i=0;i<n;i++)if(!fixedMask[i]){
+    r[i]=rhs[i];
+    z[i]=diag[i]>0?r[i]/diag[i]:0;
+    p[i]=z[i];
+  }
+  let rz=0;for(let i=0;i<n;i++)rz+=r[i]*z[i];
+  const initial=Math.sqrt(Math.max(0,rz))||1;
+  for(let it=0;it<maxIterations&&Math.sqrt(Math.max(0,rz))>tolerance*initial;it++){
     apply(p,ap);let den=0;for(let i=0;i<n;i++)den+=p[i]*ap[i];
     if(!(den>1e-24))break;
-    const alpha=rr/den;for(let i=0;i<n;i++){x[i]+=alpha*p[i];r[i]-=alpha*ap[i];}
-    let next=0;for(let i=0;i<n;i++)next+=r[i]*r[i];
-    const beta=next/rr;for(let i=0;i<n;i++)p[i]=r[i]+beta*p[i];rr=next;
+    const alpha=rz/den;
+    for(let i=0;i<n;i++){x[i]+=alpha*p[i];r[i]-=alpha*ap[i];}
+    for(let i=0;i<n;i++)z[i]=fixedMask[i]||diag[i]<=0?0:r[i]/diag[i];
+    let next=0;for(let i=0;i<n;i++)next+=r[i]*z[i];
+    const beta=next/rz;
+    for(let i=0;i<n;i++)p[i]=z[i]+beta*p[i];
+    rz=next;
   }
   return x;
 }
