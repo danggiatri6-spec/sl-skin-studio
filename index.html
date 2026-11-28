@@ -1343,27 +1343,19 @@
     // 鼻尖使用 pronasale=4（1 是鼻小柱/鼻底，不是鼻尖）；鼻翼宽度使用标准外侧鼻翼点 98/327。
     // 对鼻翼和嘴角施加轻量双侧平衡：只消除明显的检测噪声/局部错位，保留真人细微不对称。
     function extractPhotoControlPoints(lms, pw, ph) {
+      // Keep the detected photograph landmarks untouched. Natural facial asymmetry belongs
+      // to the source photograph; only the target SL UV control-point layout is mirrored.
       const pts = {};
       for (const spec of CONTROL_POINTS_SPEC) {
         const p = lms[spec.idx] || lms[4];
         pts[spec.id] = { x: p.x * pw, y: p.y * ph };
       }
-      // Midline is defined by the two inner eye corners, not by the texture/template.
+      // Nose bridge is kept vertical in the source-photo coordinate system.
+      // Do not force left/right photo landmarks into artificial symmetry.
       const midX = (pts.eyeLI.x + pts.eyeRI.x) * 0.5;
-      // All mirrored landmarks are made mathematically symmetric; paired Y coordinates are identical.
-      for (const spec of CONTROL_POINTS_SPEC) {
-        if (!spec.mirror || spec.id > spec.mirror) continue;
-        const a=pts[spec.id],b=pts[spec.mirror];
-        if(!a||!b)continue;
-        const half=(Math.abs(a.x-midX)+Math.abs(b.x-midX))*0.5;
-        const y=(a.y+b.y)*0.5;
-        const leftId=a.x<=b.x?spec.id:spec.mirror;
-        const rightId=leftId===spec.id?spec.mirror:spec.id;
-        pts[leftId]={x:midX-half,y};
-        pts[rightId]={x:midX+half,y};
+      for (const id of ['noseBridge','noseTip','mouthT','mouthB']) {
+        if (pts[id]) pts[id].x = midX;
       }
-      // Central landmarks remain on the facial axis; the nose bridge is always vertical.
-      for(const id of ['noseBridge','noseTip','mouthT','mouthB']) if(pts[id]) pts[id].x=midX;
       return pts;
     }
 
@@ -4117,8 +4109,13 @@
       }
       const result=makeCanvas(w,h),rctx=result.getContext('2d');
       rctx.putImageData(new ImageData(new Uint8ClampedArray(out),w,h),0,0);
-      state.photoBeautyPixels=out;state.photoRetouchCanvas=result;
-      state.photoRetouchActive=true;state.photoRetouchPreviewOriginal=false;
+      state.photoBeautyPixels=out;
+      state.photoRetouchCanvas=result;
+      state.photoRetouchActive=true;
+      state.photoRetouchPreviewOriginal=false;
+      // Keep the visible photo analysis buffer in sync with the exact retouched output.
+      state.photoAnalysisCanvases = state.photoAnalysisCanvases || {};
+      state.photoAnalysisCanvases.photo = result;
       state.photoBeautyStats={
         facePixels:processed,changedPixels:changed,
         maskCoverage:(100*maskSum/n).toFixed(1),
