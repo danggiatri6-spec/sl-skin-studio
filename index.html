@@ -840,9 +840,15 @@
       drawEar(104, 1);
       drawEar(920, -1);
 
-      // 口腔、舌头与上下排牙齿（精准位于底部正中 y: 0.75~1.00，皮肤染色时自动保护）
+      // 口腔、舌头与上下排牙齿：口腔底色使用自然弧形，不绘制矩形色块
       hc.fillStyle = '#3b1014';
-      hc.fillRect(468, 768, 88, 84);
+      hc.beginPath();
+      hc.moveTo(430, 790);
+      hc.bezierCurveTo(455, 758, 569, 758, 594, 790);
+      hc.bezierCurveTo(588, 844, 558, 870, 512, 870);
+      hc.bezierCurveTo(466, 870, 436, 844, 430, 790);
+      hc.closePath();
+      hc.fill();
       const tongueGrad = hc.createRadialGradient(512, 872, 10, 512, 875, 68);
       tongueGrad.addColorStop(0, '#c66a6c');
       tongueGrad.addColorStop(1, '#7d2a30');
