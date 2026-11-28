@@ -2085,18 +2085,25 @@
         applyAnchorResiduals(cx,cy);
         return {x:cx,y:cy};
       };
-      const candidateHasPositiveOrientation = candidate => {
-        const minDet=1e-8;
+      const inspectGridOrientation = candidate => {
+        const minDet=1e-8, failures=[];
+        let minDetValue=Infinity,minDetCell=null,foldedCellCount=0;
         for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
           const i00=idxOf(c,r),i10=idxOf(c+1,r),i01=idxOf(c,r+1),i11=idxOf(c+1,r+1);
           const j00=((candidate.x[i10]-candidate.x[i00])+(candidate.x[i11]-candidate.x[i01]))*0.5/duCell;
           const j10=((candidate.y[i10]-candidate.y[i00])+(candidate.y[i11]-candidate.y[i01]))*0.5/duCell;
           const j01=((candidate.x[i01]-candidate.x[i00])+(candidate.x[i11]-candidate.x[i10]))*0.5/dvCell;
           const j11=((candidate.y[i01]-candidate.y[i00])+(candidate.y[i11]-candidate.y[i10]))*0.5/dvCell;
-          if(j00*j11-j01*j10<=minDet)return false;
+          const det=j00*j11-j01*j10;
+          if(det<minDetValue){minDetValue=det;minDetCell={col:c,row:r,det:+det.toFixed(8)};}
+          if(det<=minDet){
+            foldedCellCount++;
+            if(failures.length<30)failures.push({col:c,row:r,det:+det.toFixed(8)});
+          }
         }
-        return true;
+        return {valid:foldedCellCount===0,minDet:minDetValue,minDetCell,foldedCellCount,foldedCells:failures};
       };
+      const candidateHasPositiveOrientation = candidate => inspectGridOrientation(candidate).valid;
       let acceptedWarpBlend=1;
       let acceptedCandidate=buildAnchoredCandidate(1);
       if(!candidateHasPositiveOrientation(acceptedCandidate)){
@@ -2120,6 +2127,7 @@
         const cur=evalGridBilinear(gx,gy,a.uv.u,a.uv.v);
         return {id:a.id,errorPx:Math.hypot(cur[0]-a.target.x,cur[1]-a.target.y)};
       });
+      const finalOrientation=inspectGridOrientation(acceptedCandidate);
       state.landmarkAnchorMetrics={
         count:anchorErrors.length,expected:CONTROL_POINTS_SPEC.length,
         maxErrorPx:anchorErrors.length?Math.max(...anchorErrors.map(x=>x.errorPx)):null,
@@ -2127,9 +2135,13 @@
         foldSafeBlend:acceptedWarpBlend,
         constraintsSatisfied:anchorErrors.length===CONTROL_POINTS_SPEC.length &&
           anchorErrors.every(x=>x.errorPx<0.05),
-        foldFree:candidateHasPositiveOrientation(acceptedCandidate)
+        foldFree:finalOrientation.valid,
+        minJacobianDet:finalOrientation.minDet,
+        minJacobianCell:finalOrientation.minDetCell,
+        foldedCellCount:finalOrientation.foldedCellCount,
+        foldedCells:finalOrientation.foldedCells
       };
-      console.info('SL all-feature UV constrained-grid residual after fold safety:',state.landmarkAnchorMetrics);
+      console.info('SL all-feature UV constrained-grid residual after fold safety:',JSON.stringify(state.landmarkAnchorMetrics));
 
       const eyeMetricEl=document.getElementById('controlPointPixelMetrics');
       if(eyeMetricEl){
