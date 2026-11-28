@@ -792,7 +792,7 @@
       const out = {};
       const halfDeltaU = (state.noseWidthOffsetPx * 0.5) / TEX_SIZE;
       for (const spec of CONTROL_POINTS_SPEC) {
-        const base = { u: spec.u, v: spec.v };
+        const base = state.targetUvPts[spec.id] || { u: spec.u, v: spec.v };
         let u = base.u, v = base.v;
         if (spec.id === 'noseL') u = clamp(u - halfDeltaU, 0.36, 0.485);
         if (spec.id === 'noseR') u = clamp(u + halfDeltaU, 0.515, 0.64);
@@ -4419,12 +4419,12 @@
         const { scale, ox, oy } = getPhotoCanvasTransform();
         const nx = clamp((cx - ox) / scale, 0, state.photoW);
         const ny = clamp((cy - oy) / scale, 0, state.photoH);
-        const tipX = state.photoControlPts.noseTip.x;
+        const midX = (state.photoControlPts.eyeLI.x + state.photoControlPts.eyeRI.x) * 0.5;
         state.photoControlPts[state.draggingPhotoNoseId] = { x: nx, y: ny };
-        if (document.getElementById('mirrorEditToggle').checked) {
-          const other = state.draggingPhotoNoseId === 'noseL' ? 'noseR' : 'noseL';
-          state.photoControlPts[other] = { x: clamp(2 * tipX - nx, 0, state.photoW), y: ny };
-        }
+        const other = state.draggingPhotoNoseId === 'noseL' ? 'noseR' : 'noseL';
+        const half = Math.abs(nx - midX);
+        state.photoControlPts.noseL = { x: midX - half, y: ny };
+        state.photoControlPts.noseR = { x: midX + half, y: ny };
         bakeAllTextures();
       });
       alignCanvas.addEventListener('pointerup', () => { state.draggingPhotoNoseId = null; });
@@ -4827,7 +4827,7 @@
           if (id === 'noseL') baseU = nu + halfDeltaU;
           if (id === 'noseR') baseU = nu - halfDeltaU;
           state.targetUvPts[id] = { u: clamp(baseU, 0.04, 0.96), v: nv };
-          if (spec && spec.mirror && document.getElementById('mirrorEditToggle').checked) {
+          if (spec && spec.mirror) {
             state.targetUvPts[spec.mirror] = { u: clamp(1 - baseU, 0.04, 0.96), v: nv };
           }
           bakeAllTextures();
