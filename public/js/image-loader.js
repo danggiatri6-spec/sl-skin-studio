@@ -36,6 +36,7 @@ export function decodeTga(buffer) {
   const rgba = new Uint8ClampedArray(pixelCount * 4);
   const topOrigin = (descriptor & 0x20) !== 0;
   const rightOrigin = (descriptor & 0x10) !== 0;
+  const hasAlpha = depth === 32 && (descriptor & 0x0f) > 0;
   let written = 0;
   const putPixel = (src) => {
     const row = Math.floor(written / width), col = written % width;
@@ -47,7 +48,7 @@ export function decodeTga(buffer) {
       rgba[dst + 3] = 255;
     } else {
       rgba[dst] = src[2]; rgba[dst + 1] = src[1]; rgba[dst + 2] = src[0];
-      rgba[dst + 3] = bytesPerPixel === 4 ? src[3] : 255;
+      rgba[dst + 3] = hasAlpha ? src[3] : 255;
     }
     written++;
   };
