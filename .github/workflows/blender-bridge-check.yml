@@ -54,6 +54,8 @@ jobs:
           curl --fail --location --retry 3 "$BASE/avatar_upper_body.llm" -o /tmp/sl-classic/avatar_upper_body.llm
           curl --fail --location --retry 3 "$BASE/avatar_lower_body.llm" -o /tmp/sl-classic/avatar_lower_body.llm
           node public/js/tests/official-llm.test.mjs /tmp/sl-classic/avatar_head.llm /tmp/sl-classic/avatar_upper_body.llm /tmp/sl-classic/avatar_lower_body.llm
+      - name: Inspect official classic head eye boundary topology
+        run: node public/js/tests/eye-topology.test.mjs /tmp/sl-classic/avatar_head.llm
       - name: Check UV projection baker and visibility rejection
         run: |
           node --check public/js/uv-projector.js
