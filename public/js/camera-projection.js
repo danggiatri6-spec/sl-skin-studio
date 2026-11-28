@@ -53,7 +53,16 @@ export function fitOrthographicPhotoCamera(mesh, bindings, photoPoints, landmark
       denom+=w*dot(p,p);
     }
     const polar=orthographicRows(c00,c01,c02,c10,c11,c12);
-    const scale=(polar.singularValues[0]+polar.singularValues[1])/denom;
+    // The orthographic camera discards depth. The least-squares denominator must
+    // therefore include only the two fitted camera-plane components, not full 3D
+    // point distance (which incorrectly shrinks the image whenever depth varies).
+    let projectedEnergy=0;
+    for(let i=0;i<samples.length;i++){
+      const p=samples[i].p.map((v,k)=>v-px[k]),w=samples[i].baseWeight*robust[i];
+      const rx=dot(polar.rowX,p),ry=dot(polar.rowY,p);
+      projectedEnergy+=w*(rx*rx+ry*ry);
+    }
+    const scale=(polar.singularValues[0]+polar.singularValues[1])/projectedEnergy;
     if(!Number.isFinite(scale)||scale<=0)throw new Error('Invalid orthographic camera scale');
     const tx=qx-scale*dot(polar.rowX,px),ty=qy-scale*dot(polar.rowY,px);
     fit={rowX:polar.rowX,rowY:polar.rowY,scale,tx,ty,center: px};
