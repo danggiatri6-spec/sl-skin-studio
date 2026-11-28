@@ -5,7 +5,7 @@ export function bakeProjectedView({
   sourcePixels, sourceWidth, sourceHeight,
   uvs, projected, indices, outputSize = 1024,
   cameraDepth = null, depthTolerance = 0.015,
-  viewMask = null
+  viewMask = null, triangleMask = null
 }) {
   const positiveInt = (n) => Number.isInteger(n) && n > 0;
   if (!positiveInt(sourceWidth) || !positiveInt(sourceHeight) || !positiveInt(outputSize)) {
@@ -19,6 +19,7 @@ export function bakeProjectedView({
   if (!indices || indices.length % 3) throw new Error('indices must contain triangles');
   if (cameraDepth && cameraDepth.length !== sourceWidth * sourceHeight) throw new Error('cameraDepth dimensions mismatch');
   if (viewMask && viewMask.length !== sourceWidth * sourceHeight) throw new Error('viewMask dimensions mismatch');
+  if (triangleMask && triangleMask.length !== indices.length / 3) throw new Error('triangleMask dimensions mismatch');
 
   const out = new Uint8ClampedArray(outputSize * outputSize * 4);
   const coverage = new Uint8Array(outputSize * outputSize);
@@ -28,6 +29,7 @@ export function bakeProjectedView({
 
   const edge = (ax, ay, bx, by, px, py) => (px - ax) * (by - ay) - (py - ay) * (bx - ax);
   for (let t = 0; t < indices.length; t += 3) {
+    if (triangleMask && !triangleMask[t / 3]) continue;
     const ia = indices[t], ib = indices[t + 1], ic = indices[t + 2];
     if (ia >= vertexCount || ib >= vertexCount || ic >= vertexCount) throw new Error('triangle index out of range');
     const au = uvs[ia * 2] * outputSize;
