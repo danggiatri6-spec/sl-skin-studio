@@ -58,6 +58,7 @@ jobs:
         run: |
           node --check public/js/uv-projector.js
           node public/js/tests/uv-projector.test.mjs
+          node --check public/js/three-uv-bake.js
       - name: Check image loader syntax and TGA fixtures
         run: |
           node --check public/js/image-loader.js
