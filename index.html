@@ -442,6 +442,7 @@
     import { fitWeightedTPSResidual } from './public/js/photo-uv-mapping.js';
     import { drawClassicEyeAperturePath } from './public/js/eye-aperture-mask.js';
     import { loadImageFile } from './public/js/image-loader.js';
+    import { buildFeatureTransforms, mapFeatureSample } from './public/js/feature-transform.js';
 
     // 过滤 MediaPipe TFLite WASM 发往 stderr 的无害 INFO 日志
     const _origConsoleError = console.error.bind(console);
@@ -2610,6 +2611,9 @@
         w: s.w
       }));
       const sim = fitSimilarityUvToPhoto(simPairs);
+      // 每个五官图块独立拟合相似变换（统一缩放+旋转+平移），边缘再与全脸映射平滑过渡。
+      // 图块只改变几何采样坐标，不剪切/粘贴像素，最终仍是一张连续 UV 纹理。
+      const featureTransforms = buildFeatureTransforms(simPairs);
 
       // 3) 逆向映射：遍历目标 UV 像素 -> 反查原照浮点坐标 -> 自适应重采样
       const cols = GRID_COLS, rows = GRID_ROWS;
@@ -2658,9 +2662,10 @@
             x: gx[i00] * w00 + gx[i10] * w10 + gx[i01] * w01 + gx[i11] * w11,
             y: gy[i00] * w00 + gy[i10] * w10 + gy[i01] * w01 + gy[i11] * w11
           };
-          // One and only one inverse mapping: target UV -> source-photo pixels.
-          // Eye handles are already constraints in the global TPS/grid solve above.
-          const sx=globalSample.x,sy=globalSample.y;
+          // One inverse mapping field: global face map plus smooth semantic feature-tile partition.
+          // Each tile uses a uniform similarity transform; overlapping feather zones are normalized.
+          const featureSample = mapFeatureSample(u,v,globalSample.x,globalSample.y,featureTransforms);
+          const sx=featureSample.x,sy=featureSample.y;
 
           // 独立 UV Mask = 原照 36 点真实脸型软遮罩 × UV 岛安全边界
           bakeDiag.total++;
