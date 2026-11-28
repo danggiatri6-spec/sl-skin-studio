@@ -2497,69 +2497,59 @@
     }
 
     // Module-scope eye-aperture helpers: bakeAllTextures calls these.
+    // Centripetal Catmull-Rom converted to cubic Bezier. The curve passes through
+    // every UV landmark exactly; tangent handles are length-limited, not axis-clamped.
     function traceEyeOpeningPath(ctx, uvPts) {
       const point = id => {
         const p = uvPts?.[id];
         if (!p || !Number.isFinite(p.u) || !Number.isFinite(p.v)) throw new Error('缺少眼裂 UV 控制点：' + id);
         return { x: p.u * TEX_SIZE, y: p.v * TEX_SIZE };
       };
-      // Catmull-Rom 转三次 Bezier：曲线严格经过每个 UV 控制点，
-      // 控制柄限制在相邻点矩形内，避免眼裂边界过冲或超出控制点范围。
-      const smoothThrough = ids => {
-        const pts = ids.map(point);
-        if (pts.length < 2) return;
+      const curveThrough = pts => {
+        if (pts.length < 2) throw new Error('眼裂曲线控制点不足');
         ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 0; i < pts.length - 1; i++) {
-          const p0 = pts[i], p1 = pts[i + 1];
-          const prev = pts[Math.max(0, i - 1)];
-          const next = pts[Math.min(pts.length - 1, i + 2)];
-          const minX = Math.min(p0.x, p1.x), maxX = Math.max(p0.x, p1.x);
-          const minY = Math.min(p0.y, p1.y), maxY = Math.max(p0.y, p1.y);
-          const c1 = {
-            x: clamp(p0.x + (p1.x - prev.x) / 6, minX, maxX),
-            y: clamp(p0.y + (p1.y - prev.y) / 6, minY, maxY)
+        const dist = (a,b) => Math.hypot(b.x-a.x,b.y-a.y);
+        const knot = (a,b) => Math.max(1e-4, Math.sqrt(dist(a,b)));
+        for (let i=0;i<pts.length-1;i++) {
+          const p0=pts[Math.max(0,i-1)], p1=pts[i], p2=pts[i+1], p3=pts[Math.min(pts.length-1,i+2)];
+          const t0=knot(p0,p1), t1=knot(p1,p2), t2=knot(p2,p3);
+          const d01=t0+t1, d12=t1+t2;
+          const m1x=((p1.x-p0.x)/t0-(p2.x-p0.x)/d01+(p2.x-p1.x)/t1)*t1;
+          const m1y=((p1.y-p0.y)/t0-(p2.y-p0.y)/d01+(p2.y-p1.y)/t1)*t1;
+          const m2x=((p2.x-p1.x)/t1-(p3.x-p1.x)/d12+(p3.x-p2.x)/t2)*t1;
+          const m2y=((p2.y-p1.y)/t1-(p3.y-p1.y)/d12+(p3.y-p2.y)/t2)*t1;
+          const maxHandle=dist(p1,p2)*0.42;
+          const handle=(x,y,sign,origin)=>{
+            let dx=sign*x/3,dy=sign*y/3,len=Math.hypot(dx,dy);
+            if(len>maxHandle&&len>1e-8){dx*=maxHandle/len;dy*=maxHandle/len;}
+            return {x:origin.x+dx,y:origin.y+dy};
           };
-          const c2 = {
-            x: clamp(p1.x - (next.x - p0.x) / 6, minX, maxX),
-            y: clamp(p1.y - (next.y - p0.y) / 6, minY, maxY)
-          };
-          ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p1.x, p1.y);
+          const c1=handle(m1x,m1y,1,p1),c2=handle(m2x,m2y,-1,p2);
+          ctx.bezierCurveTo(c1.x,c1.y,c2.x,c2.y,p2.x,p2.y);
         }
       };
-      // 上睑由外眼角到内眼角；下睑由内眼角经中央点回到外眼角。
-      // 两条曲线分别插值，避免闭合 Catmull-Rom 在眼角处产生折返。
-      const drawEye = (upper, lower) => {
-        const up = upper.map(point), low = lower.map(point);
-        ctx.moveTo(up[0].x, up[0].y);
-        const curve = pts => {
-          for (let i = 0; i < pts.length - 1; i++) {
-            const p0 = pts[i], p1 = pts[i + 1];
-            const prev = pts[Math.max(0, i - 1)], next = pts[Math.min(pts.length - 1, i + 2)];
-            const minX = Math.min(p0.x, p1.x), maxX = Math.max(p0.x, p1.x);
-            const minY = Math.min(p0.y, p1.y), maxY = Math.max(p0.y, p1.y);
-            const c1 = { x: clamp(p0.x + (p1.x-prev.x)/6,minX,maxX), y: clamp(p0.y+(p1.y-prev.y)/6,minY,maxY) };
-            const c2 = { x: clamp(p1.x-(next.x-p0.x)/6,minX,maxX), y: clamp(p1.y-(next.y-p0.y)/6,minY,maxY) };
-            ctx.bezierCurveTo(c1.x,c1.y,c2.x,c2.y,p1.x,p1.y);
-          }
-        };
-        curve(up);
-        curve(low);
+      const drawEye=(upperIds,lowerIds)=>{
+        const upper=upperIds.map(point),lower=lowerIds.map(point);
+        curveThrough(upper);
+        // Lower lid begins at the upper curve's inner endpoint and returns to its start.
+        curveThrough(lower.slice(1));
         ctx.closePath();
       };
       ctx.beginPath();
-      drawEye(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI'], ['eyeLI','eyeLB','eyeLO']);
-      drawEye(['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO'], ['eyeRO','eyeRB','eyeRI']);
+      drawEye(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI'],['eyeLI','eyeLB','eyeLO']);
+      drawEye(['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO'],['eyeRO','eyeRB','eyeRI']);
     }
 
     function buildEyeOpeningMask(uvPts = getEffectiveUvPts()) {
-      const canvas = makeCanvas(TEX_SIZE, TEX_SIZE);
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      ctx.fillStyle = '#fff';
-      traceEyeOpeningPath(ctx, uvPts);
+      const canvas=makeCanvas(TEX_SIZE,TEX_SIZE);
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      ctx.clearRect(0,0,TEX_SIZE,TEX_SIZE);
+      ctx.fillStyle='#fff';
+      traceEyeOpeningPath(ctx,uvPts);
       ctx.fill();
-      const rgba = ctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE).data;
-      const mask = new Uint8Array(TEX_SIZE * TEX_SIZE);
-      for (let p = 0; p < mask.length; p++) if (rgba[p * 4 + 3] > 127) mask[p] = 1;
+      const rgba=ctx.getImageData(0,0,TEX_SIZE,TEX_SIZE).data;
+      const mask=new Uint8Array(TEX_SIZE*TEX_SIZE);
+      for(let p=0;p<mask.length;p++) if(rgba[p*4+3]>127) mask[p]=1;
       return mask;
     }
 
@@ -2757,19 +2747,19 @@
         harmonizeAndMultiBandBlend(outImg, baseImg, faceRgbBuf, uvMask, yStart, yEnd);
       }
 
-      // 眼裂是由经典头模 UV 控制点定义的空腔区域：最终贴图强制纯黑，
-      // 不依赖“眼裂压暗”开关，也不受后续融合算法影响。
-      for (let p = 0; p < eyeOpeningMask.length; p++) {
-        if (!eyeOpeningMask[p]) continue;
-        const o = p * 4;
-        outD[o] = outD[o + 1] = outD[o + 2] = 0;
-        outD[o + 3] = 255;
-        faceRgbBuf[o] = faceRgbBuf[o + 1] = faceRgbBuf[o + 2] = 0;
-      }
-
       // 4) UV 岛屿边界外扩 Padding（防止 3D 接缝处 Mipmap 采样出现黑边或色断层）
       if (state.paddingPx > 0) {
         applyUvIslandPadding(outD, uvMask, state.paddingPx, yStart, yEnd);
+      }
+
+      // Apply after all blending and UV padding so no later pass can overwrite the aperture.
+      // This is an opaque black cavity, not a conditional darkening of the source photograph.
+      for (let p=0;p<eyeOpeningMask.length;p++) {
+        if (!eyeOpeningMask[p]) continue;
+        const o=p*4;
+        outD[o]=outD[o+1]=outD[o+2]=0;
+        outD[o+3]=255;
+        faceRgbBuf[o]=faceRgbBuf[o+1]=faceRgbBuf[o+2]=0;
       }
 
       state.finalTextures.head.getContext('2d').putImageData(outImg, 0, 0);
