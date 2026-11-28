@@ -69,3 +69,7 @@ jobs:
         run: |
           node --check public/js/local-feature-tps.js
           node public/js/tests/local-feature-tps.test.mjs
+      - name: Check semantic anisotropic feature deformation
+        run: |
+          node --check public/js/semantic-feature-deformation.js
+          node public/js/tests/semantic-feature-deformation.test.mjs
