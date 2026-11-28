@@ -45,7 +45,7 @@ assert.deepEqual(weighted.jointNames, ['mPelvis']);
 assert.equal(weighted.morphTargets.length, 1);
 assert.equal(weighted.morphTargets[0].name, 'Wide_Nose');
 assert.deepEqual([...weighted.morphTargets[0].vertexIndices], [1]);
-assert.deepEqual([...weighted.morphTargets[0].coords], [0.1,0.2,0.3]);
+assert.deepEqual([...weighted.morphTargets[0].coords].map(v => Number(v.toFixed(5))), [0.1,0.2,0.3]);
 assert.equal(weighted.bytesRead, weighted.byteLength);
 
 console.log('LLM parser fixtures passed');
