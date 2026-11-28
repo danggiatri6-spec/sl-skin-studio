@@ -71,7 +71,7 @@
   <main class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
 
     <!-- 左栏：输入素材、原照鼻翼微调、Jacobian 失真检测与正则化控制 -->
-    <aside class="w-full lg:w-[340px] xl:w-[360px] shrink-0 bg-slate-900/85 border-b lg:border-b-0 lg:border-r border-slate-800 overflow-y-auto p-3 space-y-3">
+    <aside class="w-full lg:w-[520px] xl:w-[560px] shrink-0 bg-slate-900/85 border-b lg:border-b-0 lg:border-r border-slate-800 overflow-y-auto p-3 space-y-3">
 
       <!-- 1. 素材上传区（无示例图片） -->
       <section class="rounded-xl bg-slate-950/70 border border-slate-800 p-2.5 space-y-2.5">
@@ -2551,7 +2551,7 @@
       }
     }
 
-    function bakeAllTextures() {
+    function bakeAllTexturesCore() {
       // 未上传照片时，展示干净的 SL 样板贴图（无示例照片）
       if (!state.photoPixels || !state.photoLandmarks) {
         for (const slot of ['head', 'upper', 'lower']) {
@@ -2788,6 +2788,26 @@
       renderPhotoSpaceCanvas();
       renderMiddleUvPanel();
       renderControlPointPixelMetrics();
+    }
+
+    // Centralized failure reporting: expose the real exception instead of
+    // leaving the user with a stale texture and no diagnostic.
+    function bakeAllTextures() {
+      try {
+        bakeAllTexturesCore();
+        return true;
+      } catch (err) {
+        console.error('照片融合重算失败（完整异常）:', err);
+        const message = err?.message || String(err) || '未知错误';
+        setStatus('融合重算失败：' + message);
+        const badge = document.getElementById('statusBadge');
+        if (badge) {
+          badge.title = err?.stack || message;
+          badge.classList.remove('text-sky-300');
+          badge.classList.add('text-rose-300');
+        }
+        return false;
+      }
     }
 
     // 从最终 Base Skin 派生可选材质图。Normal 仅使用去除低频照明后的微细纹理，
