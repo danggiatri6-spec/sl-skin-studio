@@ -1356,6 +1356,9 @@
       for (const id of ['noseBridge','noseTip','mouthT','mouthB']) {
         if (pts[id]) pts[id].x = midX;
       }
+      // Slightly raise the photo-space nose-tip anchor to sit on the visible pronasale
+      // rather than the lower transition toward the columella. Raw MediaPipe landmarks stay untouched.
+      if (pts.noseTip) pts.noseTip.y = clamp(pts.noseTip.y - ph * 0.006, 0, ph - 1);
       return pts;
     }
 
