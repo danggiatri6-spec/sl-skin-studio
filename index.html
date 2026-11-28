@@ -1311,9 +1311,15 @@
         right.y += (avgY - right.y) * strength;
       };
 
-      // 鼻翼保守校正 22%，嘴角校正 28%；不做完全镜像。
+      // 鼻翼保守校正 22%；嘴角 28%；唇弓与内外唇缘 18%—22%，不做完全镜像。
       balancePair('noseL', 'noseR', 0.22);
       balancePair('mouthL', 'mouthR', 0.28);
+      balancePair('mouthUpperL', 'mouthUpperR', 0.22);
+      balancePair('mouthLowerL', 'mouthLowerR', 0.18);
+      balancePair('mouthInnerUpperL', 'mouthInnerUpperR', 0.20);
+      balancePair('mouthInnerLowerL', 'mouthInnerLowerR', 0.18);
+      pts.mouthT.x += (midX - pts.mouthT.x) * 0.18;
+      pts.mouthB.x += (midX - pts.mouthB.x) * 0.14;
 
       // 鼻梁各段向眼间中线与鼻尖连成的轴线轻度收敛，纠正单点抖动造成的折线感。
       const tipAxisX = pts.noseTip.x;
