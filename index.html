@@ -89,18 +89,18 @@
 
         <div class="grid grid-cols-2 gap-2">
           <!-- 原照上传 -->
-          <label id="photoDropZone" class="relative block rounded-lg border border-dashed border-sky-500/50 hover:border-sky-400 bg-slate-900/80 p-2.5 text-center cursor-pointer transition">
-            <input id="photoFileInput" type="file" accept="image/*,.tga" class="sr-only" />
-            <div class="text-[11px] font-medium text-sky-300 pointer-events-none">上传正面人脸照</div>
-            <div id="photoMetaText" class="text-[10px] text-slate-400 mt-0.5 truncate pointer-events-none">点击或拖放原图</div>
-          </label>
+          <div id="photoDropZone" class="relative block rounded-lg border border-dashed border-sky-500/50 hover:border-sky-400 bg-slate-900/80 p-2.5 text-center transition">
+            <input id="photoFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/bmp,.tga" class="hidden" />
+            <button id="choosePhotoBtn" type="button" class="w-full text-[11px] font-medium text-sky-300 cursor-pointer">选择正面人脸照片</button>
+            <div id="photoMetaText" class="text-[10px] text-slate-400 mt-0.5 truncate pointer-events-none">点击选择，或拖放原图</div>
+          </div>
 
           <!-- 真实 SL 样板皮肤上传 -->
-          <label id="templateDropZone" class="relative block rounded-lg border border-dashed border-emerald-500/50 hover:border-emerald-400 bg-slate-900/80 p-2.5 text-center cursor-pointer transition">
-            <input id="templateFileInput" type="file" accept="image/*,.tga" class="sr-only" />
-            <div class="text-[11px] font-medium text-emerald-300 pointer-events-none">底图 / SL Skin 模板</div>
+          <div id="templateDropZone" class="relative block rounded-lg border border-dashed border-emerald-500/50 hover:border-emerald-400 bg-slate-900/80 p-2.5 text-center transition">
+            <input id="templateFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/bmp,.tga" class="hidden" />
+            <button id="chooseTemplateBtn" type="button" class="w-full text-[11px] font-medium text-emerald-300 cursor-pointer">选择底图 / SL Skin 模板</button>
             <div id="templateMetaText" class="text-[10px] text-slate-400 mt-0.5 truncate pointer-events-none">可导入 PNG / JPG / WEBP / TGA 底图</div>
-          </label>
+          </div>
         </div>
 
         <div class="flex items-center justify-between gap-2 text-[10px] text-slate-300 pt-0.5">
@@ -4326,10 +4326,22 @@
       document.getElementById('beautyStatus').textContent = '原图已载入';
 
       document.getElementById('photoMetaText').textContent = `${fileName} (${w}×${h})`;
-      setStatus('正在执行 MediaPipe 468 点检测与逆向 UV 映射...');
-      await detectPhotoLandmarks();
+      setStatus('照片已载入，正在检测面部并生成 UV 映射...');
+      try {
+        await detectPhotoLandmarks();
+      } catch (err) {
+        console.warn('面部检测/蒙版失败，保留照片并启用备用关键点:', err);
+        if (!state.photoLandmarks) {
+          state.photoLandmarks = buildFallbackPhotoLandmarks(w, h);
+          state.photoLandmarksSource = 'fallback';
+          state.photoControlPts = extractPhotoControlPoints(state.photoLandmarks, w, h);
+        }
+        try { buildPhotoFaceOvalMask(); } catch (maskErr) { console.warn('备用脸部蒙版失败:', maskErr); }
+        const badge = document.getElementById('landmarkSourceBadge');
+        if (badge) { badge.textContent = '备用几何估测'; badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700/70'; }
+      }
       bakeAllTextures();
-      setStatus('逆向 UV 映射与鼻翼宽度对齐完成');
+      setStatus('照片导入成功；' + (state.photoLandmarksSource === 'mediapipe' ? 'MediaPipe 关键点已就绪' : '使用备用几何关键点，可继续校准'));
     }
 
     async function loadCustomHeadTemplate(img, fileName) {
@@ -4362,8 +4374,10 @@
         renderPhotoSpaceCanvas();bakeAllTextures();
         document.getElementById('beautyStatus').textContent=state.photoRetouchPreviewOriginal?'当前显示原始正面照片':'当前显示美颜后的正面照片';
       });
+      document.getElementById('choosePhotoBtn').addEventListener('click', () => photoInput.click());
+      document.getElementById('chooseTemplateBtn').addEventListener('click', () => tplInput.click());
       photoInput.addEventListener('change', e => {
-        const f = e.target.files[0];
+        const f = e.target.files && e.target.files[0];
         e.target.value = '';
         if (f) readImageFile(f, img => loadUserPhoto(img, f.name));
       });
@@ -4379,7 +4393,7 @@
       const tplZone = document.getElementById('templateDropZone');
       const tplInput = document.getElementById('templateFileInput');
       tplInput.addEventListener('change', e => {
-        const f = e.target.files[0];
+        const f = e.target.files && e.target.files[0];
         e.target.value = '';
         if (f) readImageFile(f, img => loadCustomHeadTemplate(img, f.name));
       });
