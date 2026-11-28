@@ -1361,55 +1361,73 @@
       const pw = state.photoW, ph = state.photoH;
       if (!pw || !ph || !state.photoLandmarks) return;
 
-      const maskCanvas = makeCanvas(pw, ph);
-      const ctx = maskCanvas.getContext('2d');
-      ctx.clearRect(0, 0, pw, ph);
+      // 用 2x 临时画布绘制平滑闭合轮廓，降低 36 点折线造成的锯齿。
+      // Face Mesh 的脸部外轮廓是边界依据；不再用大幅内缩和超宽模糊掩盖切割误差。
+      const scale = 2;
+      const maskCanvas = makeCanvas(pw * scale, ph * scale);
+      const ctx = maskCanvas.getContext('2d', { willReadFrequently: true });
+      ctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
 
-      // 计算脸部质心与特征宽度
-      let cx = 0, cy = 0;
       const poly = [];
+      let cx = 0, cy = 0;
       for (const idx of FACE_OVAL_INDICES) {
         const p = state.photoLandmarks[idx];
-        const x = p.x * pw, y = p.y * ph;
-        poly.push({ x, y });
-        cx += x; cy += y;
+        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
+        const point = { x: p.x * pw * scale, y: p.y * ph * scale };
+        poly.push(point);
+        cx += point.x;
+        cy += point.y;
       }
       cx /= poly.length;
       cy /= poly.length;
 
       let minX = Infinity, maxX = -Infinity;
       for (const p of poly) {
-        if (p.x < minX) minX = p.x;
-        if (p.x > maxX) maxX = p.x;
+        minX = Math.min(minX, p.x);
+        maxX = Math.max(maxX, p.x);
       }
-      const faceW = Math.max(40, maxX - minX);
-      // 按脸宽比例自适应宽域软羽化半径，同时向内微缩避开头发与背景边缘
-      const blurPx = clamp(faceW * (state.featherPx / 340), 10, 88);
+      const faceW = Math.max(40 * scale, maxX - minX);
 
-      ctx.save();
-      ctx.filter = `blur(${blurPx.toFixed(1)}px)`;
-      ctx.fillStyle = '#ffffff';
+      // 仅轻微向内收边，保留真实脸宽、颧骨与下颌轮廓。
+      const inset = 0.988;
+      const points = poly.map(p => ({
+        x: cx + (p.x - cx) * inset,
+        y: cy + (p.y - cy) * (p.y > cy ? 0.984 : inset)
+      }));
+
+      // 以相邻点中点构造闭合二次曲线，避免低密度多边形的折角。
       ctx.beginPath();
-      for (let i = 0; i < poly.length; i++) {
-        const p = poly[i];
-        // 下半张脸稍微多内缩一点，阻断下颌外侧白背景穿帮
-        const shrink = p.y > cy ? 0.92 : 0.945;
-        const sx = cx + (p.x - cx) * shrink;
-        const sy = cy + (p.y - cy) * shrink;
-        if (i === 0) ctx.moveTo(sx, sy);
-        else ctx.lineTo(sx, sy);
+      const firstMid = {
+        x: (points[0].x + points[points.length - 1].x) * 0.5,
+        y: (points[0].y + points[points.length - 1].y) * 0.5
+      };
+      ctx.moveTo(firstMid.x, firstMid.y);
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        const next = points[(i + 1) % points.length];
+        const mid = { x: (p.x + next.x) * 0.5, y: (p.y + next.y) * 0.5 };
+        ctx.quadraticCurveTo(p.x, p.y, mid.x, mid.y);
       }
       ctx.closePath();
+      ctx.fillStyle = '#ffffff';
       ctx.fill();
-      ctx.restore();
 
-      const imgData = ctx.getImageData(0, 0, pw, ph).data;
+      // featherPx 现在代表较窄的边缘过渡宽度，而不是脸宽的十几个百分点。
+      // 2x 绘制后再缩回原尺寸，获得稳定的亚像素边缘。
+      const feather = clamp(faceW * (state.featherPx / 2200), 2 * scale, 18 * scale);
+      const softCanvas = makeCanvas(pw, ph);
+      const softCtx = softCanvas.getContext('2d', { willReadFrequently: true });
+      softCtx.filter = `blur(${(feather / scale).toFixed(2)}px)`;
+      softCtx.drawImage(maskCanvas, 0, 0, pw, ph);
+      softCtx.filter = 'none';
+
+      const imgData = softCtx.getImageData(0, 0, pw, ph).data;
       const maskFloat = new Float32Array(pw * ph);
-      for (let i = 0; i < pw * ph; i++) {
-        // 保留自然高斯衰减曲线（避免陡峭的 S 曲线造成中间色阶硬折）
+      for (let i = 0; i < maskFloat.length; i++) {
+        // 保留自然 alpha 过渡，不使用硬阈值切边。
         maskFloat[i] = imgData[i * 4 + 3] / 255;
       }
-      state.photoFaceMaskCanvas = maskCanvas;
+      state.photoFaceMaskCanvas = softCanvas;
       state.photoFaceMaskData = maskFloat;
     }
 
