@@ -4737,43 +4737,72 @@
         });
       });
 
-      // Eye aperture follows a smooth, landmark-interpolating closed contour.
-      // Quadratic segments run from midpoint to midpoint and pass through each
-      // landmark at t=0.5. This avoids the triangular straight-line upper lid.
-      // The path remains inside the convex hull of its control points: no padding.
-      function buildEyeOpeningMask(uvPts = getEffectiveUvPts()) {
-        const canvas = makeCanvas(TEX_SIZE, TEX_SIZE);
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        const get = id => {
-          const p = uvPts[id];
-          if (!p || !Number.isFinite(p.u) || !Number.isFinite(p.v)) throw new Error('缺少眼眶控制点：' + id);
+      // Eye geometry is authored only by the UV landmarks. Every spline segment
+      // interpolates its endpoints exactly; Bezier handles are clamped to the
+      // landmark bounding box so the contour cannot bulge beyond the controls.
+      function traceEyeOpeningPath(ctx, uvPts) {
+        const point = id => {
+          const p=uvPts[id];
+          if(!p || !Number.isFinite(p.u) || !Number.isFinite(p.v)) throw new Error('缺少眼裂控制点：'+id);
           return {x:p.u*TEX_SIZE,y:p.v*TEX_SIZE};
         };
-        const drawEye = ids => {
-          const points = ids.map(get);
-          const midpoint = (a,b) => ({x:(a.x+b.x)*0.5,y:(a.y+b.y)*0.5});
-          const first = midpoint(points[points.length-1],points[0]);
-          ctx.beginPath();
-          ctx.moveTo(first.x,first.y);
-          for(let i=0;i<points.length;i++){
-            const next=midpoint(points[i],points[(i+1)%points.length]);
-            ctx.quadraticCurveTo(points[i].x,points[i].y,next.x,next.y);
+        const drawClosedSpline = ids => {
+          const pts=ids.map(point), n=pts.length;
+          const xs=pts.map(p=>p.x), ys=pts.map(p=>p.y);
+          const bounds={minX:Math.min(...xs),maxX:Math.max(...xs),minY:Math.min(...ys),maxY:Math.max(...ys)};
+          const clampHandle=p=>({x:clamp(p.x,bounds.minX,bounds.maxX),y:clamp(p.y,bounds.minY,bounds.maxY)});
+          ctx.moveTo(pts[0].x,pts[0].y);
+          for(let i=0;i<n;i++){
+            const p0=pts[i],p1=pts[(i+1)%n],prev=pts[(i+n-1)%n],next=pts[(i+2)%n];
+            const c1=clampHandle({x:p0.x+(p1.x-prev.x)/6,y:p0.y+(p1.y-prev.y)/6});
+            const c2=clampHandle({x:p1.x-(next.x-p0.x)/6,y:p1.y-(next.y-p0.y)/6});
+            ctx.bezierCurveTo(c1.x,c1.y,c2.x,c2.y,p1.x,p1.y);
           }
           ctx.closePath();
-          ctx.fill();
         };
+        ctx.beginPath();
+        // 顺序：外眼角 -> 上睑外侧弧点 -> 上睑中央 -> 上睑内侧弧点
+        // -> 内眼角 -> 下睑中央。右眼按镜像方向排列。
+        drawClosedSpline(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB']);
+        drawClosedSpline(['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO','eyeRB']);
+      }
+
+      function buildEyeOpeningMask(uvPts = getEffectiveUvPts()) {
+        const canvas=makeCanvas(TEX_SIZE,TEX_SIZE),ctx=canvas.getContext('2d',{willReadFrequently:true});
         ctx.fillStyle='#fff';
-        drawEye(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB']);
-        drawEye(['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO','eyeRB']);
-        const alpha=ctx.getImageData(0,0,TEX_SIZE,TEX_SIZE).data;
+        traceEyeOpeningPath(ctx,uvPts);
+        ctx.fill();
+        const rgba=ctx.getImageData(0,0,TEX_SIZE,TEX_SIZE).data;
         const mask=new Uint8Array(TEX_SIZE*TEX_SIZE);
-        for(let p=0;p<mask.length;p++) if(alpha[p*4+3]>127) mask[p]=1;
+        for(let p=0;p<mask.length;p++) if(rgba[p*4+3]>127) mask[p]=1;
         return mask;
       }
+
+      // AI 不得在眼裂周围重新“发明”眼白、虹膜、眼球或扩大眼眶。
+      // 保护区是眼裂曲线向外扩张 28px 的圆角带；它不改变眼裂本身。
+      function buildEyeProtectionMask(uvPts = getEffectiveUvPts(), marginPx = 28) {
+        const canvas=makeCanvas(TEX_SIZE,TEX_SIZE),ctx=canvas.getContext('2d',{willReadFrequently:true});
+        traceEyeOpeningPath(ctx,uvPts);
+        ctx.fillStyle='#fff';ctx.fill();
+        ctx.strokeStyle='#fff';ctx.lineWidth=marginPx*2;ctx.lineJoin='round';ctx.lineCap='round';ctx.stroke();
+        const rgba=ctx.getImageData(0,0,TEX_SIZE,TEX_SIZE).data;
+        const mask=new Uint8Array(TEX_SIZE*TEX_SIZE);
+        for(let p=0;p<mask.length;p++) if(rgba[p*4+3]>127) mask[p]=1;
+        return mask;
+      }
+
       function applyEyeOpeningBlackFill(imageData, uvPts = getEffectiveUvPts()) {
-        const eyeMask=buildEyeOpeningMask(uvPts), d=imageData.data;
-        for(let p=0;p<eyeMask.length;p++) if(eyeMask[p]) { const o=p*4; d[o]=0; d[o+1]=0; d[o+2]=0; }
-        return {eyeMask,filled:eyeMask.reduce((s,v)=>s+v,0)};
+        const eyeMask=buildEyeOpeningMask(uvPts),d=imageData.data;
+        for(let p=0;p<eyeMask.length;p++) if(eyeMask[p]) {const o=p*4;d[o]=0;d[o+1]=0;d[o+2]=0;}
+        return {eyeMask,filled:eyeMask.reduce((sum,v)=>sum+v,0)};
+      }
+
+      function applyEyeRegionConstraint(imageData, baseImageData, uvPts = getEffectiveUvPts()) {
+        const region=buildEyeProtectionMask(uvPts),d=imageData.data,b=baseImageData.data;
+        for(let p=0;p<region.length;p++) if(region[p]) {
+          const o=p*4;d[o]=b[o];d[o+1]=b[o+1];d[o+2]=b[o+2];d[o+3]=b[o+3];
+        }
+        return applyEyeOpeningBlackFill(imageData,uvPts);
       }
 
       // AI 候选约束审计：区分五官保护区、允许编辑区与蒙版外区域的像素改动。
@@ -4855,9 +4884,11 @@
           const cx = state.aiCandidateTexture.getContext('2d');
           cx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
           cx.drawImage(img, 0, 0);
-          // AI 导入时立即程序化填黑眼眶；保留透明度，只覆盖 RGB。
+          // 导入预览即执行眼区约束：眼裂外的 AI 眼球/眼白/虹膜全部回退到底图，
+          // 眼裂内部再由 UV 曲线统一填黑，避免候选图先天把眼睛画大。
           const candidatePixels=cx.getImageData(0,0,TEX_SIZE,TEX_SIZE);
-          applyEyeOpeningBlackFill(candidatePixels);
+          const eyeBase=state.finalTextures.head.getContext('2d').getImageData(0,0,TEX_SIZE,TEX_SIZE);
+          applyEyeRegionConstraint(candidatePixels,eyeBase);
           cx.putImageData(candidatePixels,0,0);
           state.hasAiCandidate = true;
           state.hasAiFinal = false;
@@ -4885,16 +4916,18 @@
         const bd = base.data, cd = candidate.data, od = out.data;
         const mask = state.independentUvMaskData;
         const pts = getEffectiveUvPts();
-        const protectedPts = CONTROL_POINTS_SPEC.map(spec => {
+        // 整个眼裂及其周围 28px 区域禁止 AI 改写，不能只保护离散控制点圆圈。
+        const eyeRegionMask=buildEyeProtectionMask(pts,28);
+        const protectedPts = CONTROL_POINTS_SPEC.filter(spec=>spec.group!=='eye').map(spec => {
           const p = pts[spec.id];
-          const radius = spec.group === 'eye' ? 25 : spec.group === 'nose' ? 27 :
+          const radius = spec.group === 'nose' ? 27 :
                          spec.group === 'mouth' ? 25 : spec.group === 'brow' ? 19 : 22;
           return {x:p.u*TEX_SIZE, y:p.v*TEX_SIZE, r:radius};
         });
         for (let y = 0; y < TEX_SIZE; y++) {
           for (let x = 0; x < TEX_SIZE; x++) {
             const p = y*TEX_SIZE+x, o=p*4;
-            let protect = isHeadProtectedPixel(x,y);
+            let protect = isHeadProtectedPixel(x,y) || eyeRegionMask[p] === 1;
             if (!protect) {
               for (const q of protectedPts) {
                 const dx=x-q.x, dy=y-q.y;
