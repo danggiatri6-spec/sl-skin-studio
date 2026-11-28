@@ -2623,10 +2623,8 @@
         x: state.photoControlPts[s.id].x, y: state.photoControlPts[s.id].y,
         w: s.w
       }));
-      const sim = fitSimilarityUvToPhoto(simPairs);
-      // 每个五官图块只允许横向缩放、纵向缩放和平移，不允许旋转或局部扭曲；边缘与全脸映射平滑过渡。
-      // 图块只改变几何采样坐标，不剪切/粘贴像素，最终仍是一张连续 UV 纹理。
-      const featureTransforms = buildFeatureTransforms(simPairs);
+      // 唯一映射来源是经过全部控制点硬约束的逆向网格。
+      // 不在网格之后叠加第二套五官图块变换，避免把已对齐的控制点再次移开。
 
       // 3) 逆向映射：遍历目标 UV 像素 -> 反查原照浮点坐标 -> 自适应重采样
       const cols = GRID_COLS, rows = GRID_ROWS;
@@ -2675,10 +2673,9 @@
             x: gx[i00] * w00 + gx[i10] * w10 + gx[i01] * w01 + gx[i11] * w11,
             y: gy[i00] * w00 + gy[i10] * w10 + gy[i01] * w01 + gy[i11] * w11
           };
-          // One inverse mapping field: global face map plus smooth semantic feature-tile partition.
-          // Each tile uses a uniform similarity transform; overlapping feather zones are normalized.
-          const featureSample = mapFeatureSample(u,v,globalSample.x,globalSample.y,featureTransforms);
-          const sx=featureSample.x,sy=featureSample.y;
+          // Use the anchored inverse grid directly. A post-grid feature transform would
+          // move landmarks away from their paired source-photo coordinates.
+          const sx=globalSample.x,sy=globalSample.y;
 
           // 独立 UV Mask = 原照 36 点真实脸型软遮罩 × UV 岛安全边界
           bakeDiag.total++;
@@ -3037,6 +3034,31 @@
             if (r === 0) ctx.moveTo(cx, cy); else ctx.lineTo(cx, cy);
           }
           ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 将 UV 目标点经最终逆向网格投影回原照：紫色环应与对应彩色原照控制点重合。
+      // 这是最终映射结果的可视化，不是第二套估算坐标。
+      if (state.gridX && state.gridY && state.landmarkAnchorMetrics?.points?.length) {
+        const uv=getEffectiveUvPts(),cols=GRID_COLS,rows=GRID_ROWS;
+        const du=(UV_MAX_U-UV_MIN_U)/cols,dv=(UV_MAX_V-UV_MIN_V)/rows;
+        const idx=(c,r)=>r*(cols+1)+c;
+        const project=(u,v)=>{
+          const fc=clamp((u-UV_MIN_U)/du,0,cols-1e-4),fr=clamp((v-UV_MIN_V)/dv,0,rows-1e-4);
+          const c=Math.floor(fc),r=Math.floor(fr),tx=fc-c,ty=fr-r;
+          const ids=[idx(c,r),idx(c+1,r),idx(c,r+1),idx(c+1,r+1)];
+          const w=[(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty];
+          return {x:ids.reduce((a,id,k)=>a+state.gridX[id]*w[k],0),y:ids.reduce((a,id,k)=>a+state.gridY[id]*w[k],0)};
+        };
+        ctx.save();
+        for(const spec of CONTROL_POINTS_SPEC){
+          const p=uv[spec.id];if(!p)continue;
+          const q=project(p.u,p.v),[x,y]=toC(q.x,q.y);
+          ctx.beginPath();ctx.arc(x,y,9,0,Math.PI*2);
+          ctx.strokeStyle='#e879f9';ctx.lineWidth=2;ctx.stroke();
+          ctx.beginPath();ctx.arc(x,y,2.2,0,Math.PI*2);
+          ctx.fillStyle='#e879f9';ctx.fill();
         }
         ctx.restore();
       }
