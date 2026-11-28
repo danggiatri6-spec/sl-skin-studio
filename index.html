@@ -347,6 +347,7 @@
             <option value="normal">查看：Normal 微细法线</option>
             <option value="specular">查看：Specular 高光强度</option>
             <option value="ai">查看：AI 受限重绘结果</option>
+            <option value="ai-diagnostic">查看：AI 约束违规诊断</option>
           </select>
           <input id="aiTextureInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
           <button id="exportAiKitBtn" class="px-2 py-1 rounded bg-violet-900/70 hover:bg-violet-800 border border-violet-700 text-[10px] text-violet-100 cursor-pointer">导出 AI 工作包</button>
@@ -621,6 +622,8 @@
       blendDifferenceTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
       // AI 结果先作为候选层导入；受限合成层独立保存，不覆盖传统烘焙结果
       aiCandidateTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
+      aiConstraintDiagnosticTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
+      aiConstraintMetrics: null,
       aiFinalTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
       hasAiCandidate: false,
       hasAiFinal: false,
@@ -2743,6 +2746,9 @@
         ctx.fillStyle = '#111827';
         ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
         ctx.drawImage(state.blendDifferenceTexture, 0, 0);
+      } else if (slot === 'head' && state.activeTextureView === 'ai-diagnostic') {
+        ctx.fillStyle = '#111827'; ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
+        ctx.drawImage(state.aiConstraintDiagnosticTexture, 0, 0);
       } else if (slot === 'head' && state.activeTextureView === 'ai' && state.hasAiFinal) {
         ctx.drawImage(state.aiFinalTexture, 0, 0);
       } else if (slot === 'head' && state.activeTextureView === 'ai' && state.hasAiCandidate) {
@@ -3846,6 +3852,30 @@
         setStatus('已导出 UV 参考图、控制点像素距离 JSON 和 AI 约束说明；请让 AI 返回同坐标 1024×1024 PNG');
       });
 
+      // AI 候选约束审计：区分五官保护区、允许编辑区与蒙版外区域的像素改动。
+      // 这是纹理保护审计，不宣称能从单张贴图可靠识别几何位移。
+      function auditAiCandidateConstraints() {
+        if (!state.hasAiCandidate || !state.photoPixels) return null;
+        const base=state.finalTextures.head.getContext('2d').getImageData(0,0,TEX_SIZE,TEX_SIZE).data;
+        const cand=state.aiCandidateTexture.getContext('2d').getImageData(0,0,TEX_SIZE,TEX_SIZE).data;
+        const mask=state.independentUvMaskData,pts=getEffectiveUvPts();
+        const guards=CONTROL_POINTS_SPEC.map(spec=>{const p=pts[spec.id];const r=spec.group==='eye'?25:spec.group==='nose'?27:spec.group==='mouth'?25:spec.group==='brow'?19:22;return{x:p.u*TEX_SIZE,y:p.v*TEX_SIZE,r2:r*r};});
+        const canvas=state.aiConstraintDiagnosticTexture,ctx=canvas.getContext('2d'),img=ctx.createImageData(TEX_SIZE,TEX_SIZE),d=img.data;
+        const buckets={protected:{pixels:0,changed:0,sum:0,max:0},outsideMask:{pixels:0,changed:0,sum:0,max:0},editable:{pixels:0,changed:0,sum:0,max:0}};
+        for(let y=0;y<TEX_SIZE;y++)for(let x=0;x<TEX_SIZE;x++){
+          const p=y*TEX_SIZE+x,o=p*4;let protect=isHeadProtectedPixel(x,y);
+          if(!protect)for(const q of guards){const dx=x-q.x,dy=y-q.y;if(dx*dx+dy*dy<q.r2){protect=true;break;}}
+          const region=protect?'protected':mask[p]<0.015?'outsideMask':'editable',b=buckets[region];
+          const delta=Math.max(Math.abs(cand[o]-base[o]),Math.abs(cand[o+1]-base[o+1]),Math.abs(cand[o+2]-base[o+2]));
+          b.pixels++;b.sum+=delta;b.max=Math.max(b.max,delta);if(delta>3)b.changed++;
+          if(delta>3){if(region==='protected'){d[o]=255;d[o+1]=35;d[o+2]=45;}else if(region==='outsideMask'){d[o]=255;d[o+1]=150;d[o+2]=20;}else{d[o]=20;d[o+1]=190;d[o+2]=230;}d[o+3]=Math.min(235,70+delta*3);}
+        }
+        ctx.putImageData(img,0,0);
+        for(const b of Object.values(buckets)){b.changedPercent=b.pixels?+(100*b.changed/b.pixels).toFixed(3):0;b.meanDelta=b.pixels?+(b.sum/b.pixels).toFixed(3):0;}
+        state.aiConstraintMetrics={schema:'sl-skin-studio-ai-constraint-audit-v1',thresholdRgbMax:3,protected:buckets.protected,outsideMask:buckets.outsideMask,editable:buckets.editable,warning:'Pixel-difference audit only; it cannot reliably infer geometric landmark displacement.'};
+        return state.aiConstraintMetrics;
+      }
+
       const aiInput = document.getElementById('aiTextureInput');
       document.getElementById('importAiTextureBtn').addEventListener('click', () => aiInput.click());
       document.getElementById('exportTopologyBtn').addEventListener('click', () => {
@@ -3881,13 +3911,14 @@
           cx.drawImage(img, 0, 0);
           state.hasAiCandidate = true;
           state.hasAiFinal = false;
+          const audit = auditAiCandidateConstraints();
           const b = document.getElementById('applyAiTextureBtn');
           b.disabled = false;
           b.className = 'px-2 py-1 rounded bg-violet-700 hover:bg-violet-600 border border-violet-500 text-[10px] text-white cursor-pointer';
           state.activeTextureView = 'ai';
           document.getElementById('textureViewSelect').value = 'ai';
           renderMiddleUvPanel();
-          setStatus('AI 候选已载入。当前仅预览；点击“采用受限结果”才会生成可导出的合成层');
+          setStatus(`AI 候选已载入并完成约束审计：保护区改动 ${audit.protected.changedPercent}%（最大通道差 ${audit.protected.max}），蒙版外改动 ${audit.outsideMask.changedPercent}%。可切换“AI 约束违规诊断”查看：红=五官保护区、橙=蒙版外、青=允许编辑区。审计不能单凭像素判断几何位移。`);
         });
         aiInput.value = '';
       });
@@ -3897,6 +3928,7 @@
           setStatus('请先导入 AI 生成的 1024×1024 UV PNG');
           return;
         }
+        const audit = auditAiCandidateConstraints();
         const base = state.finalTextures.head.getContext('2d').getImageData(0, 0, TEX_SIZE, TEX_SIZE);
         const candidate = state.aiCandidateTexture.getContext('2d').getImageData(0, 0, TEX_SIZE, TEX_SIZE);
         const out = state.aiFinalTexture.getContext('2d').createImageData(TEX_SIZE, TEX_SIZE);
@@ -3935,7 +3967,7 @@
         state.activeTextureView = 'ai';
         document.getElementById('textureViewSelect').value = 'ai';
         renderMiddleUvPanel();
-        setStatus('已生成受限 AI 合成层：仅修改现有面部蒙版、RGB 单通道变化限幅 ±28，控制点邻域保持原图');
+        setStatus(`已生成受限 AI 合成层：保护区原像素强制恢复，蒙版外不采纳 AI，RGB 单通道变化限幅 ±28；候选原始违规：保护区 ${audit.protected.changedPercent}%，蒙版外 ${audit.outsideMask.changedPercent}%。`);
       });
 
       document.getElementById('resetUvPtsBtn').addEventListener('click', () => {
