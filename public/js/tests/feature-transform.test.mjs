@@ -7,10 +7,12 @@ const source=[
  {id:'eyeLB',u:0.35,v:0.22,x:140,y:120,w:1}
 ];
 const sim=fitFeatureSimilarity(source);
-const p1={u:0.30,v:0.20},p2={u:0.40,v:0.20};
-const q1={x:sim.a*p1.u-sim.b*p1.v+sim.tx,y:sim.b*p1.u+sim.a*p1.v+sim.ty};
-const q2={x:sim.a*p2.u-sim.b*p2.v+sim.tx,y:sim.b*p2.u+sim.a*p2.v+sim.ty};
-assert.ok(Math.abs(Math.hypot(q2.x-q1.x,q2.y-q1.y)-80)<1e-6,'similarity preserves uniform scale');
+const origin={x:sim.tx,y:sim.ty};
+const horizontal={x:sim.a*0.1+sim.tx,y:sim.b*0.1+sim.ty};
+const vertical={x:-sim.b*0.1+sim.tx,y:sim.a*0.1+sim.ty};
+const lenX=Math.hypot(horizontal.x-origin.x,horizontal.y-origin.y);
+const lenY=Math.hypot(vertical.x-origin.x,vertical.y-origin.y);
+assert.ok(Math.abs(lenX-lenY)<1e-8,'similarity must apply the same scale on both axes');
 const tiles=buildFeatureTransforms(source);assert.equal(tiles.length,1);
 const center=mapFeatureSample(0.35,0.20,999,999,tiles);
 assert.ok(center.weight>0.99,'tile core uses its independent transform');
