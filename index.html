@@ -449,6 +449,7 @@
     import { parseLindenMesh, bindUvLandmarks } from './public/js/sl-avatar-mesh.js';
     import { fitOrthographicPhotoCamera } from './public/js/camera-projection.js';
     import { applyLocalFeatureTps } from './public/js/local-feature-tps.js';
+    import { solveArapGridPatch } from './public/js/arap-hard-constraints.js';
     import { bakeProjectedView, featherProjectedAlpha } from './public/js/uv-projector.js';
 
     // 过滤 MediaPipe TFLite WASM 发往 stderr 的无害 INFO 日志
@@ -1858,6 +1859,39 @@
         }
       }
 
+      if (EYE_FOCUS_ONLY) {
+        // Eye calibration uses a hard-constrained ARAP patch. The legacy soft
+        // landmark/local-global/TPS-residual stages are bypassed in this mode.
+        const arapResult = solveArapGridPatch({
+          gridX:gx, gridY:gy, gridCols:cols, gridRows:rows,
+          uvMinU:UV_MIN_U, uvMaxU:UV_MAX_U, uvMinV:UV_MIN_V, uvMaxV:UV_MAX_V,
+          anchors:pairs.map(p=>({id:p.id,u:p.u,v:p.v,x:p.x,y:p.y})),
+          paddingCells:8, iterations:10
+        });
+        gx.set(arapResult.gridX);
+        gy.set(arapResult.gridY);
+        const anchorPoints=arapResult.anchorResults.map(p=>({
+          id:p.id,errorPx:p.errorPx,
+          source:{x:+p.target[0].toFixed(3),y:+p.target[1].toFixed(3)},
+          mapped:{x:+p.mapped.x.toFixed(3),y:+p.mapped.y.toFixed(3)},
+          delta:{x:+(p.mapped.x-p.target[0]).toFixed(4),y:+(p.mapped.y-p.target[1]).toFixed(4)}
+        }));
+        const maxError=arapResult.maxAnchorErrorPx;
+        state.landmarkAnchorMetrics={
+          count:anchorPoints.length,expected:ACTIVE_CONTROL_SPECS.length,
+          maxErrorPx:maxError,points:anchorPoints,foldSafeBlend:1,
+          constraintsSatisfied:anchorPoints.length===ACTIVE_CONTROL_SPECS.length && maxError<0.05,
+          foldFree:arapResult.foldFree,minJacobianDet:null,minJacobianCell:null,
+          foldedCellCount:arapResult.flippedTriangles.length,
+          foldedCells:arapResult.flippedTriangles.slice(0,30)
+        };
+        console.info('SL eye ARAP hard-constraint result:',JSON.stringify(state.landmarkAnchorMetrics));
+        const eyeMetricEl=document.getElementById('controlPointPixelMetrics');
+        if(eyeMetricEl){
+          const ok=state.landmarkAnchorMetrics.constraintsSatisfied&&state.landmarkAnchorMetrics.foldFree;
+          eyeMetricEl.insertAdjacentHTML('beforeend','<div class="'+(ok?'text-emerald-300':'text-rose-300')+' pt-1">ARAP 眼部硬约束：'+anchorPoints.length+'/'+ACTIVE_CONTROL_SPECS.length+' · 最大误差 '+maxError.toFixed(6)+' px · '+(ok?'约束与无翻折通过':'约束或无翻折检查未通过')+' · 局部网格 '+arapResult.patch.width+'×'+arapResult.patch.height+'</div>');
+        }
+      } else {
       // 2) Local-Global SVD 失真正则化迭代（平衡五官锚定、拉伸惩罚、面积惩罚与网格平滑）
       const accX = new Float32Array(numV);
       const accY = new Float32Array(numV);
@@ -2192,6 +2226,8 @@
         const statusClass=anchorOk&&foldOk?'text-emerald-300':(!anchorOk?'text-rose-300':'text-amber-300');
         const statusText=anchorOk&&foldOk?'硬约束通过':(!anchorOk?'硬约束未满足':'控制点通过但网格有折叠');
         eyeMetricEl.insertAdjacentHTML('beforeend','<div class="'+statusClass+' pt-1">眼部 UV 锚点：'+state.landmarkAnchorMetrics.count+'/'+ACTIVE_CONTROL_SPECS.length+' · 最大误差 '+errText+' · '+statusText+' · 折叠安全系数 '+acceptedWarpBlend.toFixed(3)+' · 网格 '+GRID_COLS+'×'+GRID_ROWS+'</div>');
+      }
+
       }
 
       state.gridX = gx;
