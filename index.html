@@ -446,6 +446,7 @@
     import { drawClassicEyeAperturePath } from './public/js/eye-aperture-mask.js';
     import { loadImageFile } from './public/js/image-loader.js';
     import { buildFeatureTransforms, mapFeatureSample } from './public/js/feature-transform.js';
+    import { parseLindenMesh, bindUvLandmarks } from './public/js/sl-avatar-mesh.js';
 
     // 过滤 MediaPipe TFLite WASM 发往 stderr 的无害 INFO 日志
     const _origConsoleError = console.error.bind(console);
@@ -583,6 +584,10 @@
       faceSkinSegmenter: null,
       blenderGeometryData: null,
       blenderGeometrySourceMesh: null,
+      nativeHeadMesh: null,
+      nativeHeadMeshPromise: null,
+      nativeHeadUvBindings: null,
+      nativeHeadMeshDiagnostics: null,
       photoSemanticFaceMaskData: null,
       photoSemanticMaskInfo: null,
       activeSlot: 'head',
@@ -758,6 +763,47 @@
         out[rightId]={u:0.5+half,v};
       }
       return out;
+    }
+
+    // Load the official classic SL head mesh once, then bind the app's UV landmarks
+    // to real mesh triangles. This is diagnostic groundwork for camera-projection baking;
+    // it deliberately does not replace the current bake until the camera fit is validated.
+    async function ensureNativeSlHeadMesh() {
+      if (state.nativeHeadMesh && state.nativeHeadUvBindings) return state.nativeHeadMeshDiagnostics;
+      if (!state.nativeHeadMeshPromise) {
+        state.nativeHeadMeshPromise = (async () => {
+          const sourceUrl = 'https://raw.githubusercontent.com/secondlife/viewer/cf5868712b8a6cad93f7bdca550206a318f6c7fa/indra/newview/character/avatar_head.llm';
+          const response = await fetch(sourceUrl, { cache: 'force-cache' });
+          if (!response.ok) throw new Error(`官方 SL 头模下载失败：HTTP ${response.status}`);
+          const mesh = parseLindenMesh(await response.arrayBuffer());
+          const uvPts = getEffectiveUvPts();
+          const meshLandmarks = Object.fromEntries(CONTROL_POINTS_SPEC.map(spec => [
+            spec.id, { u: uvPts[spec.id].u, v: 1 - uvPts[spec.id].v }
+          ]));
+          const bindings = bindUvLandmarks(mesh, meshLandmarks);
+          const entries = Object.entries(bindings);
+          const found = entries.filter(([, binding]) => binding.found).length;
+          const ambiguous = entries.filter(([, binding]) => binding.found && binding.ambiguous).length;
+          state.nativeHeadMesh = mesh;
+          state.nativeHeadUvBindings = bindings;
+          state.nativeHeadMeshDiagnostics = {
+            source: 'Second Life Viewer official avatar_head.llm',
+            vertexCount: mesh.vertexCount,
+            triangleCount: mesh.triangleCount,
+            landmarkCount: entries.length,
+            boundLandmarks: found,
+            missingLandmarks: entries.filter(([, binding]) => !binding.found).map(([id]) => id),
+            ambiguousLandmarks: entries.filter(([, binding]) => binding.found && binding.ambiguous).map(([id]) => id),
+            ambiguousCount: ambiguous
+          };
+          console.info('Native SL head mesh loaded; UV landmark binding diagnostics:', state.nativeHeadMeshDiagnostics);
+          return state.nativeHeadMeshDiagnostics;
+        })().catch(error => {
+          state.nativeHeadMeshPromise = null;
+          throw error;
+        });
+      }
+      return state.nativeHeadMeshPromise;
     }
 
         // =========================================================================
@@ -3493,14 +3539,22 @@
         badge.textContent = '备用几何估测';
         badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700/70';
       }
+      let nativeMeshNote = '官方 SL 头模未载入';
+      try {
+        const meshDiag = await ensureNativeSlHeadMesh();
+        nativeMeshNote = `SL头模锚点 ${meshDiag.boundLandmarks}/${meshDiag.landmarkCount}${meshDiag.ambiguousCount ? `（UV重叠 ${meshDiag.ambiguousCount}）` : ''}`;
+      } catch (meshError) {
+        console.warn('官方 SL 头模尚未载入；继续使用现有纹理流程:', meshError);
+        nativeMeshNote = 'SL头模载入失败（当前烘焙未受影响）';
+      }
       try {
         bakeAllTextures();
         const uvPixels = state.independentUvMaskData.reduce((n, alpha) => n + (alpha > 0.02 ? 1 : 0), 0);
         const diag = state.photoBakeDiagnostics || {};
         const maskNote = state.photoFaceMaskFallback ? '（使用备用几何蒙版）' : '';
         setStatus(uvPixels > 0
-          ? `UV 烘焙：${uvPixels.toLocaleString()} 像素；源坐标有效 ${diag.inBounds || 0}/${diag.total || 0}；脸部蒙版命中 ${diag.maskHits || 0}${maskNote}`
-          : `UV 烘焙为 0：源坐标有效 ${diag.inBounds || 0}/${diag.total || 0}；脸部蒙版命中 ${diag.maskHits || 0}；蒙版存在 ${diag.maskReady ? '是' : '否'}`);
+          ? `UV 烘焙：${uvPixels.toLocaleString()} 像素；源坐标有效 ${diag.inBounds || 0}/${diag.total || 0}；脸部蒙版命中 ${diag.maskHits || 0}；${nativeMeshNote}${maskNote}`
+          : `UV 烘焙为 0：源坐标有效 ${diag.inBounds || 0}/${diag.total || 0}；脸部蒙版命中 ${diag.maskHits || 0}；${nativeMeshNote}；蒙版存在 ${diag.maskReady ? '是' : '否'}`);
       } catch (err) {
         console.error('照片已载入，但 UV 贴图计算失败:', err);
         renderPhotoSpaceCanvas();
