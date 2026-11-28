@@ -32,12 +32,15 @@ export function bakeVisibleMeshViewToUv({ THREE, renderer, scene, camera, mesh, 
   const oldClearAlpha = renderer.getClearAlpha();
   const oldMaterial = mesh.material;
   const visibility = [];
-  const basicMaterial = new THREE.MeshBasicMaterial({
-    map: oldMaterial?.map || null,
+  const makeBasicMaterial = material => new THREE.MeshBasicMaterial({
+    map: material?.map || null,
     color: 0xffffff,
     transparent: false,
     side: THREE.DoubleSide
   });
+  const basicMaterial = Array.isArray(oldMaterial)
+    ? oldMaterial.map(makeBasicMaterial)
+    : makeBasicMaterial(oldMaterial);
 
   try {
     // Isolate the selected head mesh. Keep lights and camera but hide other geometry.
@@ -103,12 +106,19 @@ export function bakeVisibleMeshViewToUv({ THREE, renderer, scene, camera, mesh, 
 
     const result = bakeProjectedView({
       sourcePixels, sourceWidth: width, sourceHeight: height,
-      uvs, projected, indices, triangleMask, outputSize
+      uvs, projected, indices, triangleMask, outputSize,
+      perspectiveCorrect: !!camera.isPerspectiveCamera
     });
-    return { ...result, sourceWidth: width, sourceHeight: height, visibleTriangles: triangleMask.reduce((n, v) => n + v, 0) };
+    const visibleTriangles = triangleMask.reduce((n, v) => n + v, 0);
+    return {
+      ...result, sourceWidth: width, sourceHeight: height,
+      visibleTriangles, totalTriangles: triangleCount,
+      backfaceRejectedTriangles: triangleCount - visibleTriangles
+    };
   } finally {
     mesh.material = oldMaterial;
-    basicMaterial.dispose();
+    if (Array.isArray(basicMaterial)) basicMaterial.forEach(material => material.dispose());
+    else basicMaterial.dispose();
     for (const [object, wasVisible] of visibility) object.visible = wasVisible;
     renderer.setRenderTarget(oldTarget);
     renderer.setClearColor(oldClearColor, oldClearAlpha);
