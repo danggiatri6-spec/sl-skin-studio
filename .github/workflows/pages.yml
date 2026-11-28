@@ -47,8 +47,10 @@ jobs:
           node --input-type=module -e "import {readFileSync} from 'node:fs'; import {parseLindenMesh} from './public/js/sl-avatar-mesh.js'; const b=readFileSync('public/models/secondlife-classic/avatar_head.llm'); const ab=b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength); const m=parseLindenMesh(ab); if(m.vertexCount<100 || m.triangleCount<100) throw new Error('Unexpectedly small classic head mesh'); const badUv=[...m.uvs].filter(v=>v<0 || v>1).length; if(badUv) throw new Error('Head mesh contains UVs outside 0..1: '+badUv); console.log(JSON.stringify({vertices:m.vertexCount,triangles:m.triangleCount,uvCount:m.uvs.length/2,source:'official Linden Lab viewer'},null,2));"
       - name: Run JavaScript unit tests
         run: |
+          printf '{"type":"module"}' > package.json
+          trap 'rm -f package.json' EXIT
           for test in public/js/tests/*.test.mjs; do
-            node --experimental-default-type=module "$test"
+            node "$test"
           done
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
