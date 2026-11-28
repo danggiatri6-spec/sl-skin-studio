@@ -162,6 +162,7 @@
             <span class="text-[9px] text-slate-500">二维投影 · 非骨骼测量</span>
           </div>
           <div id="faceGeometryMetrics" class="grid grid-cols-2 gap-x-3 text-[10px]">上传正面照片后自动测量</div>
+          <div class="border-t border-slate-800 pt-1 mt-1"><div class="text-[9px] text-cyan-300 mb-1">1024 像素距离 · 照片 → UV</div><div id="controlPointPixelMetrics" class="grid grid-cols-2 gap-x-3 text-[9px]">等待五官控制点</div></div>
         </div>
         <div class="rounded-lg bg-slate-900/80 border border-violet-500/25 p-2 space-y-1">
           <div class="flex items-center justify-between">
@@ -1144,6 +1145,42 @@
       }).join('');
     }
 
+    // 1024 参考画布中的五官控制点距离：同时保留原照像素、归一化 1024 坐标和目标 UV 像素距离。
+    // 原照缩放到 1024×1024 时按 X/Y 分别换算，避免把非正方形照片误当等比例尺寸。
+    function calculateControlPointPixelMetrics() {
+      const pts=state.photoControlPts, uv=getEffectiveUvPts();
+      if(!pts||!state.photoW||!state.photoH)return null;
+      const pairDefs=[
+        ['faceHeight','forehead','chin'],['cheekWidth','cheekL','cheekR'],
+        ['jawWidth','jawL','jawR'],['eyeWidthL','eyeLO','eyeLI'],['eyeWidthR','eyeRI','eyeRO'],
+        ['interocular','eyeLI','eyeRI'],['eyeHeightL','eyeLT','eyeLB'],['eyeHeightR','eyeRT','eyeRB'],
+        ['noseWidth','noseL','noseR'],['noseLength','noseBridge','noseTip'],
+        ['mouthWidth','mouthL','mouthR'],['mouthHeight','mouthT','mouthB']
+      ];
+      const pointIds=CONTROL_POINTS_SPEC.map(p=>p.id).filter(id=>pts[id]&&uv[id]);
+      const to1024=p=>({x:p.x/state.photoW*TEX_SIZE,y:p.y/state.photoH*TEX_SIZE});
+      const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+      const pairs=pairDefs.filter(([id,a,b])=>pts[a]&&pts[b]).map(([id,a,b])=>{
+        const pa=to1024(pts[a]),pb=to1024(pts[b]),ua={x:uv[a].u*TEX_SIZE,y:uv[a].v*TEX_SIZE},ub={x:uv[b].u*TEX_SIZE,y:uv[b].v*TEX_SIZE};
+        const sourcePx=distance(pts[a],pts[b]),source1024=distance(pa,pb),targetUvPx=distance(ua,ub);
+        return {id,from:a,to:b,sourcePhotoPx:+sourcePx.toFixed(2),source1024Px:+source1024.toFixed(2),targetUv1024Px:+targetUvPx.toFixed(2),scaleRatio:+(targetUvPx/Math.max(.001,source1024)).toFixed(4)};
+      });
+      const allPairDistances=[];
+      for(let i=0;i<pointIds.length;i++)for(let j=i+1;j<pointIds.length;j++){
+        const a=pointIds[i],b=pointIds[j],pa=to1024(pts[a]),pb=to1024(pts[b]),ua={x:uv[a].u*TEX_SIZE,y:uv[a].v*TEX_SIZE},ub={x:uv[b].u*TEX_SIZE,y:uv[b].v*TEX_SIZE};
+        allPairDistances.push({a,b,photo1024Px:+distance(pa,pb).toFixed(2),uv1024Px:+distance(ua,ub).toFixed(2)});
+      }
+      return {schema:'sl-skin-studio-control-point-metrics-v1',canvas:{width:TEX_SIZE,height:TEX_SIZE},sourcePhoto:{width:state.photoW,height:state.photoH},coordinateNote:'source1024Px scales source X and Y independently to a 1024x1024 reference canvas; targetUv1024Px is Euclidean distance in UV pixel coordinates. These are 2D image/UV measurements, not anatomical millimetres.',controlPointCount:pointIds.length,points:Object.fromEntries(pointIds.map(id=>({photo:{x:+to1024(pts[id]).x.toFixed(2),y:+to1024(pts[id]).y.toFixed(2)},uv:{x:+(uv[id].u*TEX_SIZE).toFixed(2),y:+(uv[id].v*TEX_SIZE).toFixed(2)}}))),keyDistances:pairs,allPairDistances};
+    }
+
+    function renderControlPointPixelMetrics() {
+      const el=document.getElementById('controlPointPixelMetrics');if(!el)return;
+      const m=calculateControlPointPixelMetrics();
+      if(!m){el.textContent='上传照片并检测到五官控制点后自动测算';return;}
+      const names={faceHeight:'脸高',cheekWidth:'颧宽',jawWidth:'下颌宽',eyeWidthL:'左眼宽',eyeWidthR:'右眼宽',interocular:'眼间距',eyeHeightL:'左眼高',eyeHeightR:'右眼高',noseWidth:'鼻翼宽',noseLength:'鼻梁至鼻尖',mouthWidth:'嘴宽',mouthHeight:'嘴高'};
+      el.innerHTML=m.keyDistances.map(d=>'<div class="flex justify-between gap-2"><span class="text-slate-400">'+(names[d.id]||d.id)+'</span><span class="font-mono text-slate-200">'+d.source1024Px.toFixed(1)+' → '+d.targetUv1024Px.toFixed(1)+' px</span></div>').join('')+'<div class="text-slate-500 pt-1">照片控制点：'+m.controlPointCount+' 个 · 全部点对：'+m.allPairDistances.length+' 组</div>';
+    }
+
     function renderFaceGeometryMetrics() {
       const el=document.getElementById('faceGeometryMetrics');
       if(!el)return;
@@ -1266,6 +1303,7 @@
       state.photoAnalysisCanvases = {};
       state.photoControlPts = extractPhotoControlPoints(lms, state.photoW, state.photoH);
       renderFaceGeometryMetrics();
+      renderControlPointPixelMetrics();
       renderFacialDepthClues();
       renderGeneratedShapeSummary(calculateGeneratedShape());
       buildPhotoFaceOvalMask();
@@ -3742,6 +3780,8 @@
         setTimeout(() => downloadCanvas(state.mappedFaceTexture, '02_mapped_face_1024.png'), 180);
         setTimeout(() => downloadCanvas(state.finalTextures.head, '03_current_final_1024.png'), 360);
         const points = getEffectiveUvPts();
+        const controlMetrics = calculateControlPointPixelMetrics();
+        if (controlMetrics) setTimeout(() => downloadJsonFile(controlMetrics, '10_control_point_pixel_distances_1024.json'), 1440);
         const editableMask = makeCanvas(TEX_SIZE, TEX_SIZE);
         const emCtx = editableMask.getContext('2d');
         const emImg = emCtx.createImageData(TEX_SIZE, TEX_SIZE);
@@ -3779,14 +3819,15 @@
           'The application will apply the result only inside its own face mask, preserve alpha, clamp per-channel changes and restore feature-anchor neighborhoods. This reduces risk but is not a substitute for visual inspection.',
           '',
           'UV landmark coordinates (normalized 0..1):',
-          JSON.stringify(points, null, 2)
+          JSON.stringify(points, null, 2),
+          'Use 10_control_point_pixel_distances_1024.json as quantitative alignment guidance. Each key distance reports source-photo pixels, source normalized to a 1024x1024 reference canvas, target UV pixels and target/source scale ratio. The full pairwise table is a geometric constraint reference; do not move landmark centers or alter feature proportions to make texture look more attractive.'
         ].join('\n');
         const blob = new Blob([prompt], {type:'text/plain;charset=utf-8'});
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url; a.download = '06_AI_repaint_instructions.txt'; a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1500);
-        setStatus('已导出 5 张 UV 参考/保护图和 AI 约束说明；请让 AI 返回同坐标 1024×1024 PNG');
+        setStatus('已导出 UV 参考图、控制点像素距离 JSON 和 AI 约束说明；请让 AI 返回同坐标 1024×1024 PNG');
       });
 
       const aiInput = document.getElementById('aiTextureInput');
