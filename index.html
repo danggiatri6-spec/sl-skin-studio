@@ -3953,8 +3953,8 @@
       for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const n=y*w+x,alpha=clamp(state.photoFaceMaskData[n]||0,0,1);if(alpha<.035)continue;total++;const skin=alpha*(1-keep(x,y));if(skin<.025)continue;const o=n*4,l0=lum(src,o),l1=lum(soft,o),l2=lum(broad,o),df=Math.abs(l0-l1),edge=ss(7,26,df*2.2),wr=ss(1.6,12,df)*(1-edge*.52),sm=skin*Math.min(.68,smooth*.58+wrinkle*wr*.52),ch=Math.hypot((src[o]-src[o+2])-(soft[o]-soft[o+2]),(src[o+1]-src[o+2])-(soft[o+1]-soft[o+2])),sp=skin*spots*ss(3.5,16,Math.max(df*.75,ch))*.62;let under=0;for(const z of bz)under=Math.max(under,z.a*(1-ss(.45,1.25,dist(x,y,z.c,z.rx,z.ry))));for(const z of tz)under=Math.max(under,z.a*.78*(1-ss(.45,1.18,dist(x,y,z.c,z.rx,z.ry))));const lift=Math.min(12,Math.max(0,l2-l1)*.42)*under*skin;let pix=false;for(let k=0;k<3;k++){const v=src[o+k],detail=v-soft[o+k];let nv=v*(1-sm)+(soft[o+k]+detail*.62)*sm;nv=clamp(nv*(1-sp)+soft[o+k]*sp+lift,0,255);const d=Math.abs(nv-v);if(d>1.5)pix=true;sum+=d;max=Math.max(max,d);out[o+k]=nv;}if(pix)changed++;}
       state.photoBeautyPixels=out;state.photoRetouchCanvas=makeCanvas(w,h);state.photoRetouchCanvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(out),w,h),0,0);state.photoRetouchActive=true;state.photoRetouchPreviewOriginal=false;state.photoBeautyStats={changedPixels:changed,changedPct:(100*changed/Math.max(1,total)).toFixed(1),meanDelta:(sum/Math.max(1,total*3)).toFixed(2),maxDelta:Math.round(max)};return true;
     }
-    function applyLocalBeauty(){if(!applyPhotoBeautyRetouch())return;const z=state.photoBeautyStats;document.getElementById('beautyCompareBtn').textContent='查看原始照片';document.getElementById('beautyStatus').textContent='正面照片已美颜 · '+z.changedPct+'% 像素变化 · 平均 '+z.meanDelta;renderPhotoViewport();bakeAllTextures();setStatus('美颜仅作用于正面照片副本，原图和 SL 底图未修改');}
-    function resetLocalBeauty(){state.photoBeautyPixels=null;state.photoBeautyStats=null;state.photoRetouchActive=false;state.photoRetouchPreviewOriginal=false;document.getElementById('beautyCompareBtn').textContent='查看美颜';document.getElementById('beautyStatus').textContent='已恢复原始照片';renderPhotoViewport();bakeAllTextures();setStatus('已恢复原始正面照片');}
+    function applyLocalBeauty(){if(!applyPhotoBeautyRetouch())return;const z=state.photoBeautyStats;document.getElementById('beautyCompareBtn').textContent='查看原始照片';document.getElementById('beautyStatus').textContent='正面照片已美颜 · '+z.changedPct+'% 像素变化 · 平均 '+z.meanDelta;renderPhotoSpaceCanvas();bakeAllTextures();setStatus('美颜仅作用于正面照片副本，原图和 SL 底图未修改');}
+    function resetLocalBeauty(){state.photoBeautyPixels=null;state.photoBeautyStats=null;state.photoRetouchActive=false;state.photoRetouchPreviewOriginal=false;document.getElementById('beautyCompareBtn').textContent='查看美颜';document.getElementById('beautyStatus').textContent='已恢复原始照片';renderPhotoSpaceCanvas();bakeAllTextures();setStatus('已恢复原始正面照片');}
 
     async function loadUserPhoto(img, fileName) {
       // 限制最大边至 1600px 以保持高清晰毛孔同时流畅重采样
@@ -4019,7 +4019,7 @@
         if(!state.photoRetouchActive||!state.photoBeautyPixels){setStatus('请先应用照片美颜，再进行对比');return;}
         state.photoRetouchPreviewOriginal=!state.photoRetouchPreviewOriginal;
         document.getElementById('beautyCompareBtn').textContent=state.photoRetouchPreviewOriginal?'查看美颜照片':'查看原始照片';
-        renderPhotoViewport();bakeAllTextures();
+        renderPhotoSpaceCanvas();bakeAllTextures();
         document.getElementById('beautyStatus').textContent=state.photoRetouchPreviewOriginal?'当前显示原始正面照片':'当前显示美颜后的正面照片';
       });
       photoInput.addEventListener('change', e => {
