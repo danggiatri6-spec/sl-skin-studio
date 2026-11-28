@@ -4,7 +4,7 @@ const vertices=[];
 for(let y=0;y<4;y++)for(let x=0;x<4;x++)vertices.push([x,y]);
 const triangles=[];
 for(let y=0;y<3;y++)for(let x=0;x<3;x++){const a=y*4+x,b=a+1,c=a+4,d=c+1;triangles.push([a,b,d],[a,d,c]);}
-const rigid=vertices.map(([x,y])=>[2-x,3+y]);
+const rigid=vertices.map(([x,y])=>[3-y,2+x]);
 const constraints=[0,3,12,15].map(i=>({index:i,target:rigid[i]}));
 const result=solveArap2D({vertices,triangles,constraints,iterations:20});
 assert.equal(result.maxAnchorError,0);
