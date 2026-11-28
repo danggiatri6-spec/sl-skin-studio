@@ -3409,14 +3409,21 @@
             }
           };
           ctx.beginPath();ctx.moveTo(upper[0][0],upper[0][1]);curve(upper);curve(lower);ctx.closePath();
-          // Keep the source eye fully visible while calibrating its upper/lower eyelid landmarks.
+          // Include both dedicated inner-canthus neighbors: the lower point follows the lower lid
+          // toward the sclera, while the upper point closes the upper-lid edge at the tear-duct tip.
           // The black aperture is applied only on the target UV texture, never over
           // the photograph preview where it would hide the true eyelid/lash boundary.
           ctx.strokeStyle='#34d399';ctx.lineWidth=2.2;ctx.stroke();
         };
         ctx.save();
-        drawPhotoEye(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI'],['eyeLI','eyeLL2','eyeLB','eyeLL1','eyeLO']);
-        drawPhotoEye(['eyeRI','eyeRLI','eyeRB','eyeRLO','eyeRO'],['eyeRO','eyeRT2','eyeRT','eyeRT1','eyeRI']);
+        drawPhotoEye(
+          ['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLInnerUpper','eyeLI'],
+          ['eyeLI','eyeLInnerLower','eyeLL2','eyeLB','eyeLL1','eyeLO']
+        );
+        drawPhotoEye(
+          ['eyeRI','eyeRInnerLower','eyeRLI','eyeRB','eyeRLO','eyeRO'],
+          ['eyeRO','eyeRT2','eyeRT','eyeRT1','eyeRInnerUpper','eyeRI']
+        );
         ctx.restore();
       }
 
