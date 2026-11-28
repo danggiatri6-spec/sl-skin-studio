@@ -611,6 +611,22 @@
       return c;
     }
 
+    // Module-scope aperture mask builder: shared by photo bake and eye-fill paths.
+    // Keeping this outside UI/event-handler blocks prevents ReferenceError on recompute.
+    function buildClassicEyeOpeningMask(uvPts = getEffectiveUvPts()) {
+      const canvas = makeCanvas(TEX_SIZE, TEX_SIZE);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      drawClassicEyeAperturePath(ctx, TEX_SIZE, uvPts, 2);
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      const rgba = ctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE).data;
+      const mask = new Uint8Array(TEX_SIZE * TEX_SIZE);
+      for (let p = 0; p < mask.length; p++) {
+        if (rgba[p * 4 + 3] >= 250) mask[p] = 1;
+      }
+      return mask;
+    }
+
     function clamp(v, lo, hi) {
       return v < lo ? lo : (v > hi ? hi : v);
     }
@@ -2591,7 +2607,7 @@
       const bakeDiag = { total: 0, inBounds: 0, maskHits: 0, mappedPixels: 0 };
 
       // One authoritative aperture mask drives both black fill and optional eye-slit darkening.
-      const eyeOpeningMask = buildEyeOpeningMask(uvPts);
+      const eyeOpeningMask = buildClassicEyeOpeningMask(uvPts);
 
       for (let py = yStart; py < yEnd; py++) {
         const v = (py + 0.5) / TEX_SIZE;
@@ -4699,8 +4715,10 @@
           'PRESERVE THE SOURCE:',
           '- Preserve the same person and all recognizable facial features exactly: face proportions, face shape, natural asymmetry, eye size and shape, eyelid contours, eyebrow placement, nose shape, nostrils, mouth, lips, chin and jaw proportions.',
           '- Do not beautify, rejuvenate, age, reshape, redesign, symmetrize or reinterpret the face. Do not enlarge eyes, change eyelids, narrow the nose, alter lips, change expression or move facial features.',
-          '- Do not invent or remove moles, freckles, pores, wrinkles or other identity-bearing marks unless they are merely shadow artifacts. This task is not skin retouching or age removal.',
-          '- Preserve natural skin hue and restrained fine skin texture. Do not blur, airbrush, denoise, sharpen, waxify, plasticize or add artificial pores.',
+          '- Remove visible pigmentation spots, sun spots, age spots, small blemish marks and uneven blotchy discolorations from the skin. Even out spot-related color variation while preserving the person\'s natural overall skin tone.',
+          '- Preserve natural facial identity and age. Do not erase facial structure or turn the skin into a younger-looking face. Keep natural pores and fine microtexture; do not blur, airbrush, waxify or plasticize.',
+          '- Increase clarity of genuine skin texture with restrained natural micro-contrast and fine-detail definition. Texture should look crisp and lifelike, not grainy, oversharpened or artificially generated.',
+          '- Do not remove or redraw facial features. If a mole is a distinctive identity feature, retain it; remove diffuse pigmentation spots and ordinary blemish discoloration.',
           '- Remove lighting artifacts, not real facial anatomy. Do not flatten the nose, erase eyelid definition, erase the lips or remove all natural form shading.',
           '',
           'UV AND OUTPUT RULES:',
@@ -4718,9 +4736,10 @@
           '',
           'FINAL CHECK:',
           '- One flat, unwrapped, continuous classic-avatar head skin texture.',
-          '- Same face and same feature geometry as the source.',
-          '- Unwanted shadows removed; face-perimeter lines and silhouette shading removed.',
-          '- No age transformation, beauty retouching, feature redesign or portrait framing.',
+          '- Same face, same age, and same feature geometry as the source.',
+          '- Unwanted shadows, diffuse pigmentation spots and blotchy discoloration removed.',
+          '- Natural pores and crisp fine skin texture retained and clarified; no blur or plastic skin.',
+          '- Face-perimeter lines and silhouette shading removed; no feature redesign or portrait framing.',
           '- Return only the 1024 × 1024 PNG texture.'
         ].join('\\n');
         // Prompt 必须在用户点击的同步事件中首先触发下载，避免浏览器拦截第二个下载。
@@ -4743,19 +4762,6 @@
         drawClassicEyeAperturePath(ctx, TEX_SIZE, uvPts, 2);
       }
 
-      function buildEyeOpeningMask(uvPts = getEffectiveUvPts()) {
-        const canvas = makeCanvas(TEX_SIZE, TEX_SIZE);
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        traceEyeOpeningPath(ctx, uvPts);
-        ctx.fillStyle = '#fff';
-        ctx.fill();
-        const rgba = ctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE).data;
-        const mask = new Uint8Array(TEX_SIZE * TEX_SIZE);
-        // Keep fully covered pixel centers only; antialias fringe can never enlarge the aperture.
-        for (let p = 0; p < mask.length; p++) if (rgba[p * 4 + 3] >= 250) mask[p] = 1;
-        return mask;
-      }
-
       // AI 不得在眼裂周围重新“发明”眼白、虹膜、眼球或扩大眼眶。
       // 保护区是眼裂曲线向外扩张 28px 的圆角带；它不改变眼裂本身。
       function buildEyeProtectionMask(uvPts = getEffectiveUvPts(), marginPx = 28) {
@@ -4770,7 +4776,7 @@
       }
 
       function applyEyeOpeningBlackFill(imageData, uvPts = getEffectiveUvPts()) {
-        const eyeMask=buildEyeOpeningMask(uvPts),d=imageData.data;
+        const eyeMask=buildClassicEyeOpeningMask(uvPts),d=imageData.data;
         for(let p=0;p<eyeMask.length;p++) if(eyeMask[p]) {const o=p*4;d[o]=0;d[o+1]=0;d[o+2]=0;}
         return {eyeMask,filled:eyeMask.reduce((sum,v)=>sum+v,0)};
       }
