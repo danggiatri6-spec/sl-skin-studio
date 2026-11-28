@@ -2496,6 +2496,47 @@
       }
     }
 
+    // Module-scope eye-aperture helpers: bakeAllTextures calls these.
+    function traceEyeOpeningPath(ctx, uvPts) {
+      const point = id => {
+        const p = uvPts?.[id];
+        if (!p || !Number.isFinite(p.u) || !Number.isFinite(p.v)) {
+          throw new Error('缺少眼裂 UV 控制点：' + id);
+        }
+        return { x: p.u * TEX_SIZE, y: p.v * TEX_SIZE };
+      };
+      const drawClosedSpline = ids => {
+        const pts = ids.map(point), n = pts.length;
+        const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+        const bounds = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+        const clampHandle = p => ({ x: clamp(p.x, bounds.minX, bounds.maxX), y: clamp(p.y, bounds.minY, bounds.maxY) });
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 0; i < n; i++) {
+          const p0 = pts[i], p1 = pts[(i + 1) % n];
+          const prev = pts[(i + n - 1) % n], next = pts[(i + 2) % n];
+          const c1 = clampHandle({ x: p0.x + (p1.x - prev.x) / 6, y: p0.y + (p1.y - prev.y) / 6 });
+          const c2 = clampHandle({ x: p1.x - (next.x - p0.x) / 6, y: p1.y - (next.y - p0.y) / 6 });
+          ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p1.x, p1.y);
+        }
+        ctx.closePath();
+      };
+      ctx.beginPath();
+      drawClosedSpline(['eyeLO', 'eyeLT2', 'eyeLT', 'eyeLT1', 'eyeLI', 'eyeLB']);
+      drawClosedSpline(['eyeRI', 'eyeRT1', 'eyeRT', 'eyeRT2', 'eyeRO', 'eyeRB']);
+    }
+
+    function buildEyeOpeningMask(uvPts = getEffectiveUvPts()) {
+      const canvas = makeCanvas(TEX_SIZE, TEX_SIZE);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = '#fff';
+      traceEyeOpeningPath(ctx, uvPts);
+      ctx.fill();
+      const rgba = ctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE).data;
+      const mask = new Uint8Array(TEX_SIZE * TEX_SIZE);
+      for (let p = 0; p < mask.length; p++) if (rgba[p * 4 + 3] > 127) mask[p] = 1;
+      return mask;
+    }
+
     function bakeAllTextures() {
       // 未上传照片时，展示干净的 SL 样板贴图（无示例照片）
       if (!state.photoPixels || !state.photoLandmarks) {
