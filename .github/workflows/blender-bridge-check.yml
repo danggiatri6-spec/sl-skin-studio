@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "index.html"
-      - "public/js/blender-geometry.js"
+      - "public/js/**"
       - "tools/blender/**"
       - ".github/workflows/blender-bridge-check.yml"
   pull_request:
