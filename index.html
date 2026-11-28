@@ -1363,8 +1363,8 @@
 
       // 用 2x 临时画布绘制平滑闭合轮廓，降低 36 点折线造成的锯齿。
       // Face Mesh 的脸部外轮廓是边界依据；不再用大幅内缩和超宽模糊掩盖切割误差。
-      const scale = 2;
-      const maskCanvas = makeCanvas(pw * scale, ph * scale);
+      const scale = Math.min(2, 4096 / Math.max(pw, ph));
+      const maskCanvas = makeCanvas(Math.max(1, Math.round(pw * scale)), Math.max(1, Math.round(ph * scale)));
       const ctx = maskCanvas.getContext('2d', { willReadFrequently: true });
       ctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
 
