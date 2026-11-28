@@ -2162,7 +2162,11 @@
       gx.set(acceptedCandidate.x);gy.set(acceptedCandidate.y);
       anchorErrors=anchors.map(a=>{
         const cur=evalGridBilinear(gx,gy,a.uv.u,a.uv.v);
-        return {id:a.id,errorPx:Math.hypot(cur[0]-a.target.x,cur[1]-a.target.y)};
+        const dx=cur[0]-a.target.x,dy=cur[1]-a.target.y;
+        return {id:a.id,group:a.group,errorPx:Math.hypot(dx,dy),
+          source:{x:+a.target.x.toFixed(3),y:+a.target.y.toFixed(3)},
+          mapped:{x:+cur[0].toFixed(3),y:+cur[1].toFixed(3)},
+          delta:{x:+dx.toFixed(4),y:+dy.toFixed(4)}};
       });
       const finalOrientation=inspectGridOrientation(acceptedCandidate);
       state.landmarkAnchorMetrics={
