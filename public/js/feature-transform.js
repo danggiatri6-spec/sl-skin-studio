@@ -89,7 +89,7 @@ export function mapFeatureSample(u,v,globalX,globalY,tiles) {
   let sum=0,localX=0,localY=0,activeTiles=0;
   for(const tile of tiles){
     const radius=Math.hypot((u-tile.cx)/tile.rx,(v-tile.cy)/tile.ry);
-    const weight=1-smoothstep(0.82,1.55,radius);
+    const weight=1-smoothstep(1.15,1.8,radius);
     if(weight<=1e-6)continue;
     const t=tile.transform,r=evaluateResidual(tile.residual,u,v);
     const x=t.a*u-t.b*v+t.tx+r.x,y=t.b*u+t.a*v+t.ty+r.y;
