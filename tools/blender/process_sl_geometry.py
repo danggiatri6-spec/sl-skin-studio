@@ -6,7 +6,7 @@ import bpy
 import json
 import math
 import sys
-from mathutils import Vector
+from mathutils import Vector, Euler, Matrix
 
 SCHEMA = "sl-skin-blender-geometry-v1"
 
@@ -34,7 +34,16 @@ def main():
     if data.get("schema") != SCHEMA:
         raise SystemExit("Unsupported geometry schema")
     src = data["mesh"]
-    verts = [Vector(v) for v in src["vertices"]]
+    source_transform = src.get("source_transform")
+    raw_verts = [Vector(v) for v in src["vertices"]]
+    if source_transform:
+        loc = Vector(source_transform.get("position") or (0, 0, 0))
+        rot = Euler(source_transform.get("rotation") or (0, 0, 0), 'XYZ')
+        scale = Vector(source_transform.get("scale") or (1, 1, 1))
+        transform = Matrix.LocRotScale(loc, rot, scale)
+        verts = [transform @ v for v in raw_verts]
+    else:
+        verts = raw_verts
     tris = src["triangles"]
     corner_uvs = src["corner_uvs"]
     if len(tris) != len(corner_uvs):
