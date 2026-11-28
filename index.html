@@ -89,18 +89,18 @@
 
         <div class="grid grid-cols-2 gap-2">
           <!-- 原照上传 -->
-          <div id="photoDropZone" class="relative rounded-lg border border-dashed border-sky-500/50 hover:border-sky-400 bg-slate-900/80 p-2.5 text-center cursor-pointer transition">
-            <input id="photoFileInput" type="file" accept="image/*,.tga" class="hidden" />
-            <div class="text-[11px] font-medium text-sky-300">上传正面人脸照</div>
-            <div id="photoMetaText" class="text-[10px] text-slate-400 mt-0.5 truncate">点击或拖放原图</div>
-          </div>
+          <label id="photoDropZone" class="relative block rounded-lg border border-dashed border-sky-500/50 hover:border-sky-400 bg-slate-900/80 p-2.5 text-center cursor-pointer transition">
+            <input id="photoFileInput" type="file" accept="image/*,.tga" class="sr-only" />
+            <div class="text-[11px] font-medium text-sky-300 pointer-events-none">上传正面人脸照</div>
+            <div id="photoMetaText" class="text-[10px] text-slate-400 mt-0.5 truncate pointer-events-none">点击或拖放原图</div>
+          </label>
 
           <!-- 真实 SL 样板皮肤上传 -->
-          <div id="templateDropZone" class="relative rounded-lg border border-dashed border-emerald-500/50 hover:border-emerald-400 bg-slate-900/80 p-2.5 text-center cursor-pointer transition">
-            <input id="templateFileInput" type="file" accept="image/*,.tga" class="hidden" />
-            <div class="text-[11px] font-medium text-emerald-300">底图 / SL Skin 模板</div>
-            <div id="templateMetaText" class="text-[10px] text-slate-400 mt-0.5 truncate">可导入 PNG / JPG / WEBP / TGA 底图</div>
-          </div>
+          <label id="templateDropZone" class="relative block rounded-lg border border-dashed border-emerald-500/50 hover:border-emerald-400 bg-slate-900/80 p-2.5 text-center cursor-pointer transition">
+            <input id="templateFileInput" type="file" accept="image/*,.tga" class="sr-only" />
+            <div class="text-[11px] font-medium text-emerald-300 pointer-events-none">底图 / SL Skin 模板</div>
+            <div id="templateMetaText" class="text-[10px] text-slate-400 mt-0.5 truncate pointer-events-none">可导入 PNG / JPG / WEBP / TGA 底图</div>
+          </label>
         </div>
 
         <div class="flex items-center justify-between gap-2 text-[10px] text-slate-300 pt-0.5">
@@ -4441,9 +4441,13 @@
     // =========================================================================
     async function bootstrap() {
       state.targetUvPts = createDefaultUvPts();
+
+      // Bind file inputs before optional 3D initialization. Upload must remain
+      // usable even if WebGL or a 3D preview dependency fails to initialize.
+      bindEvents();
+
       buildBuiltInTemplates();
       initThreePreview();
-      bindEvents();
       fitUvView();
       bakeAllTextures();
 
