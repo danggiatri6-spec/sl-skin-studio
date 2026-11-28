@@ -43,8 +43,8 @@ const patch=solveArapGridPatch({
   gridX,gridY,gridCols,gridRows,uvMinU,uvMaxU,uvMinV,uvMaxV,
   paddingCells:2,iterations:8,
   anchors:[
-    {id:'eye-a',u:.31,v:.34,x:7,y:8},
-    {id:'eye-b',u:.69,v:.66,x:13,y:12}
+    {id:'eye-a',u:.31,v:.34,x:75,y:69},
+    {id:'eye-b',u:.69,v:.66,x:166,y:133}
   ]
 });
 assert.equal(patch.maxAnchorErrorPx,0,'grid patch must keep both landmark constraints exact');
