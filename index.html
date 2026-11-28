@@ -2098,62 +2098,86 @@
       };
       console.info('SL eye UV hard-anchor residual before fold safety (photo px):',state.eyeAnchorMetrics);
 
-      // 3c) Eye-anchor RBF can reintroduce folds after the Local-Global solve.
-      // Backtrack the complete deformation toward the orientation-preserving
-      // similarity map until every grid cell has a positive Jacobian determinant.
-      const gridHasPositiveOrientation = blend => {
-        const minDet = 1e-8;
-        for (let r=0;r<rows;r++) for(let c=0;c<cols;c++) {
+      // 3c) Fold safety must NOT scale away the eye hard constraints.
+      // For every backtracking candidate, blend the global field toward the
+      // similarity map, then re-solve the eye residuals on that candidate field.
+      // The accepted grid therefore satisfies both positive orientation and
+      // the same bilinear UV-anchor equations used by the inverse sampler.
+      const buildEyeConstrainedCandidate = blend => {
+        const cx=new Float64Array(numV),cy=new Float64Array(numV);
+        for(let r=0;r<=rows;r++){
+          const v=UV_MIN_V+r*dvCell;
+          for(let c=0;c<=cols;c++){
+            const u=UV_MIN_U+c*duCell,id=idxOf(c,r);
+            const ax=sim.a*u-sim.b*v+sim.tx;
+            const ay=sim.b*u+sim.a*v+sim.ty;
+            cx[id]=ax+(gx[id]-ax)*blend;
+            cy[id]=ay+(gy[id]-ay)*blend;
+          }
+        }
+        if(eyeAnchors.length===eyeAnchorIds.length){
+          const rx=[],ry=[];
+          for(const a of eyeAnchors){
+            const cur=evalGridBilinear(cx,cy,a.uv.u,a.uv.v);
+            rx.push(a.target.x-cur[0]);ry.push(a.target.y-cur[1]);
+          }
+          const coeffX=solveDense(matrix,rx),coeffY=solveDense(matrix,ry);
+          for(let i=0;i<numV;i++){
+            let dx=0,dy=0;
+            for(let j=0;j<eyeAnchors.length;j++){
+              dx+=coeffX[j]*eyeBasis[j][i];
+              dy+=coeffY[j]*eyeBasis[j][i];
+            }
+            cx[i]+=dx;cy[i]+=dy;
+          }
+        }
+        return {x:cx,y:cy};
+      };
+      const candidateHasPositiveOrientation = candidate => {
+        const minDet=1e-8;
+        for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
           const i00=idxOf(c,r),i10=idxOf(c+1,r),i01=idxOf(c,r+1),i11=idxOf(c+1,r+1);
-          const at=(arr,id,u,v)=> {
-            const affine=arr===gx ? (sim.a*u-sim.b*v+sim.tx) : (sim.b*u+sim.a*v+sim.ty);
-            return affine+(arr[id]-affine)*blend;
-          };
-          const u0=UV_MIN_U+c*duCell,u1=u0+duCell,v0=UV_MIN_V+r*dvCell,v1=v0+dvCell;
-          const x00=at(gx,i00,u0,v0,blend),x10=at(gx,i10,u1,v0,blend);
-          const x01=at(gx,i01,u0,v1,blend),x11=at(gx,i11,u1,v1,blend);
-          const y00=at(gy,i00,u0,v0,blend),y10=at(gy,i10,u1,v0,blend);
-          const y01=at(gy,i01,u0,v1,blend),y11=at(gy,i11,u1,v1,blend);
-          const j00=((x10-x00)+(x11-x01))*0.5/duCell;
-          const j10=((y10-y00)+(y11-y01))*0.5/duCell;
-          const j01=((x01-x00)+(x11-x10))*0.5/dvCell;
-          const j11=((y01-y00)+(y11-y10))*0.5/dvCell;
-          if (j00*j11-j01*j10 <= minDet) return false;
+          const j00=((candidate.x[i10]-candidate.x[i00])+(candidate.x[i11]-candidate.x[i01]))*0.5/duCell;
+          const j10=((candidate.y[i10]-candidate.y[i00])+(candidate.y[i11]-candidate.y[i01]))*0.5/duCell;
+          const j01=((candidate.x[i01]-candidate.x[i00])+(candidate.x[i11]-candidate.x[i10]))*0.5/dvCell;
+          const j11=((candidate.y[i01]-candidate.y[i00])+(candidate.y[i11]-candidate.y[i10]))*0.5/dvCell;
+          if(j00*j11-j01*j10<=minDet)return false;
         }
         return true;
       };
       let acceptedWarpBlend=1;
-      if (!gridHasPositiveOrientation(1)) {
-        let lo=0,hi=1;
-        for(let iter=0;iter<24;iter++) {
-          const mid=(lo+hi)*0.5;
-          if(gridHasPositiveOrientation(mid))lo=mid;else hi=mid;
+      let acceptedCandidate=buildEyeConstrainedCandidate(1);
+      if(!candidateHasPositiveOrientation(acceptedCandidate)){
+        let lo=0,hi=1,best=null;
+        for(let iter=0;iter<24;iter++){
+          const mid=(lo+hi)*0.5,candidate=buildEyeConstrainedCandidate(mid);
+          if(candidateHasPositiveOrientation(candidate)){lo=mid;best=candidate;}else hi=mid;
         }
         acceptedWarpBlend=lo;
-        for(let r=0;r<=rows;r++) {
-          const v=UV_MIN_V+r*dvCell;
-          for(let c=0;c<=cols;c++) {
-            const u=UV_MIN_U+c*duCell,id=idxOf(c,r);
-            const affineX=sim.a*u-sim.b*v+sim.tx;
-            const affineY=sim.b*u+sim.a*v+sim.ty;
-            gx[id]=affineX+(gx[id]-affineX)*acceptedWarpBlend;
-            gy[id]=affineY+(gy[id]-affineY)*acceptedWarpBlend;
-          }
+        if(best){
+          acceptedCandidate=best;
+        }else{
+          // No fold-free field can satisfy all current eye anchors. Keep the
+          // constrained field and report the fold conflict; never silently
+          // relax the eye landmarks to make the diagnostic look green.
+          console.error('眼部硬锚点与无折叠条件冲突：保留硬锚点，不再缩放控制点变形。');
         }
-        eyeAnchorErrors=eyeAnchors.map(a=>{
-          const cur=evalGridBilinear(gx,gy,a.uv.u,a.uv.v);
-          return {id:a.id,errorPx:Math.hypot(cur[0]-a.target.x,cur[1]-a.target.y)};
-        });
-        state.eyeAnchorMetrics={
-          count:eyeAnchorErrors.length,
-          maxErrorPx:eyeAnchorErrors.length?Math.max(...eyeAnchorErrors.map(x=>x.errorPx)):null,
-          points:eyeAnchorErrors,
-          foldSafeBlend:acceptedWarpBlend
-        };
-        console.warn('Eye warp fold prevention reduced anchor deformation:',state.eyeAnchorMetrics);
-      } else {
-        state.eyeAnchorMetrics.foldSafeBlend=1;
       }
+      gx.set(acceptedCandidate.x);gy.set(acceptedCandidate.y);
+      eyeAnchorErrors=eyeAnchors.map(a=>{
+        const cur=evalGridBilinear(gx,gy,a.uv.u,a.uv.v);
+        return {id:a.id,errorPx:Math.hypot(cur[0]-a.target.x,cur[1]-a.target.y)};
+      });
+      state.eyeAnchorMetrics={
+        count:eyeAnchorErrors.length,
+        maxErrorPx:eyeAnchorErrors.length?Math.max(...eyeAnchorErrors.map(x=>x.errorPx)):null,
+        points:eyeAnchorErrors,
+        foldSafeBlend:acceptedWarpBlend,
+        constraintsSatisfied:eyeAnchorErrors.length===eyeAnchorIds.length &&
+          eyeAnchorErrors.every(x=>x.errorPx<0.05),
+        foldFree:candidateHasPositiveOrientation(acceptedCandidate)
+      };
+      console.info('SL eye UV constrained-grid residual after fold safety:',state.eyeAnchorMetrics);
 
       const eyeMetricEl=document.getElementById('controlPointPixelMetrics');
       if(eyeMetricEl){
