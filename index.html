@@ -2767,13 +2767,6 @@
               }
             }
 
-            // 可选压暗严格限制在控制点围成的真实眼裂内部，不再使用椭圆近似。
-            if (state.darkenEyeSlit && eyeOpeningMask[pIdx]) {
-              sampledRgb[0] *= 0.25;
-              sampledRgb[1] *= 0.25;
-              sampledRgb[2] *= 0.25;
-            }
-
             const o4 = pIdx * 4;
             faceRgbBuf[o4]     = sampledRgb[0];
             faceRgbBuf[o4 + 1] = sampledRgb[1];
