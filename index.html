@@ -499,6 +499,7 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
     import { validateBlenderGeometry, buildUvCoverageCanvas, makeBlenderInput } from './public/js/blender-geometry.js';
+    import { parseLindenBinaryMeshData } from './public/js/llm-parser.js';
 
     // 过滤 MediaPipe TFLite WASM 发往 stderr 的无害 INFO 日志
     const _origConsoleError = console.error.bind(console);
@@ -3552,48 +3553,12 @@
     // Morph payloads remain in avatar_head.llm and avatar_lad.xml; this preview stage intentionally
     // loads the neutral base mesh only and does not pretend to apply shape sliders yet.
     function parseLindenBinaryMesh(buffer) {
-      const view = new DataView(buffer);
-      const bytes = new Uint8Array(buffer, 0, Math.min(24, buffer.byteLength));
-      const header = new TextDecoder('ascii').decode(bytes).replace(/\\0+$/g, '');
-      if (!header.startsWith('Linden Binary Mesh 1.0')) {
-        throw new Error('不是 Linden Binary Mesh 1.0 文件');
-      }
-      let o = 24;
-      const u8 = () => { if (o + 1 > view.byteLength) throw new Error('LLM 文件意外结束'); return view.getUint8(o++); };
-      const u16 = () => { if (o + 2 > view.byteLength) throw new Error('LLM 文件意外结束'); const v=view.getUint16(o,true); o+=2; return v; };
-      const f32 = () => { if (o + 4 > view.byteLength) throw new Error('LLM 文件意外结束'); const v=view.getFloat32(o,true); o+=4; return v; };
-      const readVec3Array = n => {
-        const a = new Float32Array(n * 3);
-        for (let i=0;i<a.length;i++) a[i]=f32();
-        return a;
-      };
-      const hasWeights = u8() > 0;
-      const hasDetailTexCoords = u8() > 0;
-      const position = [f32(),f32(),f32()];
-      const rotation = [f32(),f32(),f32()];
-      const rotationOrder = u8(); // Viewer currently forces this to order 0 when loading.
-      const scale = [f32(),f32(),f32()];
-      const vertexCount = u16();
-      if (!vertexCount || vertexCount > 65535) throw new Error('LLM 顶点数量无效');
-      const positions = readVec3Array(vertexCount);
-      const normals = readVec3Array(vertexCount);
-      const binormals = readVec3Array(vertexCount);
-      const uvs = new Float32Array(vertexCount * 2);
-      for (let i=0;i<uvs.length;i++) uvs[i]=f32();
-      if (hasDetailTexCoords) for (let i=0;i<vertexCount*2;i++) f32();
-      if (hasWeights) for (let i=0;i<vertexCount;i++) f32();
-      const faceCount = u16();
-      if (!faceCount || faceCount > 65535) throw new Error('LLM 面数量无效');
-      const indices = new Uint16Array(faceCount * 3);
-      for (let i=0;i<indices.length;i++) indices[i]=u16();
-      for (let i=0;i<indices.length;i++) {
-        if (indices[i] >= vertexCount) throw new Error('LLM 三角面索引超出顶点范围');
-      }
+      const data = parseLindenBinaryMeshData(buffer);
       const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.BufferAttribute(positions,3));
-      geometry.setAttribute('normal', new THREE.BufferAttribute(normals,3));
-      geometry.setAttribute('uv', new THREE.BufferAttribute(uvs,2));
-      geometry.setIndex(new THREE.BufferAttribute(indices,1));
+      geometry.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
+      geometry.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
+      geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
       geometry.computeBoundingBox();
       geometry.computeBoundingSphere();
       const material = new THREE.MeshStandardMaterial({
@@ -3601,15 +3566,27 @@
         side: THREE.DoubleSide
       });
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.name = 'SecondLifeClassicAvatarHead';
-      mesh.position.set(position[0],position[1],position[2]);
-      mesh.rotation.set(rotation[0],rotation[1],rotation[2],'XYZ');
-      mesh.scale.set(scale[0],scale[1],scale[2]);
+      mesh.name = 'SecondLifeClassicAvatarMesh';
+      mesh.position.set(...data.position);
+      mesh.rotation.set(...data.rotation, 'XYZ');
+      mesh.scale.set(...data.scale);
       mesh.userData.llm = {
-        format:'Linden Binary Mesh 1.0', vertexCount, faceCount,
-        hasWeights, hasDetailTexCoords, rotationOrder,
-        hasMorphPayload:true, morphApplied:false,
-        position: [...position], rotation: [...rotation], scale: [...scale]
+        format: 'Linden Binary Mesh 1.0',
+        vertexCount: data.vertexCount,
+        faceCount: data.faceCount,
+        hasWeights: data.hasWeights,
+        hasDetailTexCoords: data.hasDetailTexCoords,
+        rotationOrder: data.rotationOrder,
+        position: [...data.position],
+        rotation: [...data.rotation],
+        scale: [...data.scale],
+        jointNames: data.jointNames,
+        morphTargets: data.morphTargets,
+        morphTargetCount: data.morphTargets.length,
+        hasMorphPayload: data.morphTargets.length > 0,
+        morphApplied: false,
+        bytesRead: data.bytesRead,
+        byteLength: data.byteLength
       };
       return mesh;
     }
@@ -3739,10 +3716,15 @@
           sum + (part.userData.llm?.faceCount || 0), 0);
         document.getElementById('modelInfoText').textContent =
           'SL Classic · ' + totalVertices.toLocaleString() + ' vertices';
+        const morphSummary = [head, upperBody, lowerBody].map(part =>
+          part.name.replace('SecondLifeClassicAvatar', '') + ': ' +
+          (part.userData.llm?.morphTargetCount || 0) + ' Morph / ' +
+          (part.userData.llm?.jointNames?.length || 0) + ' joints'
+        ).join(' · ');
         statusEl.textContent =
-          '官方完整经典 Avatar 已加载：' + totalVertices.toLocaleString() +
-          ' vertices / ' + totalFaces.toLocaleString() +
-          ' faces。当前为 neutral base，Morph 滑块尚未应用。';
+          '官方经典 Avatar 已加载：' + totalVertices.toLocaleString() + ' vertices / ' +
+          totalFaces.toLocaleString() + ' faces。Morph 数据已解析（' + morphSummary +
+          '）；当前仍为 neutral base，尚未应用 Morph 或骨骼驱动。';
         setStatus('已加载 Second Life 原生经典完整 Avatar');
       } catch (err) {
         console.error('原生完整 Avatar 加载失败:', err);
