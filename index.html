@@ -471,9 +471,6 @@
     const GRID_COLS = 160;
     const GRID_ROWS = 224;
     const EYE_FOCUS_ONLY = true;
-    const ACTIVE_CONTROL_SPECS = EYE_FOCUS_ONLY
-      ? CONTROL_POINTS_SPEC.filter(spec => spec.group === 'eye')
-      : CONTROL_POINTS_SPEC;
     const UV_MIN_U = 0.01;
     const UV_MAX_U = 0.99;
     const UV_MIN_V = 0.01;
@@ -536,6 +533,9 @@
       { id: 'forehead', idx: 10,  label: '额头顶', group: 'frame', color: '#fbbf24', mirror: null, u: 0.500, v: 0.045, w: 0.75 },
       { id: 'chin',     idx: 152, label: '下巴底', group: 'frame', color: '#fbbf24', mirror: null, u: 0.500, v: 0.525, w: 0.9 }
     ];
+    const ACTIVE_CONTROL_SPECS = EYE_FOCUS_ONLY
+      ? CONTROL_POINTS_SPEC.filter(spec => spec.group === 'eye')
+      : CONTROL_POINTS_SPEC;
 
     const SKELETON_EDGES = [
       ['browLO', 'browLM'], ['browLM', 'browLI'],
