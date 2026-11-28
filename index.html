@@ -564,9 +564,9 @@
       { id: 'eyeRB',  idx: 374, label: '右下眼睑', group: 'eye', color: '#34d399', mirror: 'eyeLB',  u: 0.632, v: 0.238, w: 1.2 },
       // 鼻子 (4) —— noseL/noseR 为肉质鼻翼最外缘
       { id: 'noseBridge', idx: 168, label: '鼻根', group: 'nose', color: '#22d3ee', mirror: null,     u: 0.500, v: 0.215, w: 1.3 },
-      { id: 'noseTip',    idx: 1,   label: '鼻尖', group: 'nose', color: '#22d3ee', mirror: null,     u: 0.500, v: 0.318, w: 1.5 },
-      { id: 'noseL',      idx: 48,  label: '左鼻翼外缘', group: 'nose', color: '#22d3ee', mirror: 'noseR', u: 0.435, v: 0.326, w: 2.2 },
-      { id: 'noseR',      idx: 278, label: '右鼻翼外缘', group: 'nose', color: '#22d3ee', mirror: 'noseL', u: 0.565, v: 0.326, w: 2.2 },
+      { id: 'noseTip',    idx: 4,   label: '鼻尖', group: 'nose', color: '#22d3ee', mirror: null,     u: 0.500, v: 0.318, w: 1.5 },
+      { id: 'noseL',      idx: 98,  label: '左鼻翼外缘', group: 'nose', color: '#22d3ee', mirror: 'noseR', u: 0.435, v: 0.326, w: 2.2 },
+      { id: 'noseR',      idx: 327, label: '右鼻翼外缘', group: 'nose', color: '#22d3ee', mirror: 'noseL', u: 0.565, v: 0.326, w: 2.2 },
       // 嘴巴 (4)
       { id: 'mouthL', idx: 61,  label: '左嘴角', group: 'mouth', color: '#f472b6', mirror: 'mouthR', u: 0.410, v: 0.410, w: 1.5 },
       { id: 'mouthR', idx: 291, label: '右嘴角', group: 'mouth', color: '#f472b6', mirror: 'mouthL', u: 0.590, v: 0.410, w: 1.5 },
@@ -1050,7 +1050,7 @@
         cheek:width(234,454),
         jaw:width(172,397),
         eye:width(133,362),
-        nose:width(48,278),
+        nose:width(98,327),
         mouth:width(61,291),
         chinWidth:width(148,377),
         jawToCheek:width(172,397)/Math.max(1,width(234,454))*100,
@@ -1270,54 +1270,14 @@
       ].map(([k,v])=>'<div class="flex justify-between gap-2 border-b border-slate-800/70 py-0.5"><span class="text-slate-400">'+k+'</span><span class="font-mono text-slate-200">'+v+'</span></div>').join('');
     }
 
-    // 从 MediaPipe 468 点中精准提取 24 个原照控制点
-    // 关键修复：左右鼻翼取肉质鼻翼最外缘包络（综合 48/64/102/219 与 278/294/331/439），解决此前鼻翼偏窄/偏外问题
+    // 从 MediaPipe 468 点中提取 24 个原照控制点。
+    // 鼻尖使用 pronasale=4（1 是鼻小柱/鼻底，不是鼻尖）；鼻翼宽度使用标准外侧鼻翼点 98/327。
     function extractPhotoControlPoints(lms, pw, ph) {
       const pts = {};
       for (const spec of CONTROL_POINTS_SPEC) {
-        const p = lms[spec.idx] || lms[1];
+        const p = lms[spec.idx] || lms[4];
         pts[spec.id] = { x: p.x * pw, y: p.y * ph };
       }
-
-      // 肉质左鼻翼外缘（图像左侧 x 最小点）
-      const leftAlarIds = [48, 64, 102, 219];
-      let minLx = Infinity, sumLy = 0, cntL = 0;
-      for (const id of leftAlarIds) {
-        if (lms[id]) {
-          const px = lms[id].x * pw;
-          if (px < minLx) minLx = px;
-          sumLy += lms[id].y * ph;
-          cntL++;
-        }
-      }
-      if (cntL > 0) {
-        // 取最外缘与鼻翼主点 (48) 的稳健融合，确保精准贴合肉质鼻翼最宽处
-        const p48x = lms[48].x * pw;
-        pts.noseL = {
-          x: minLx * 0.72 + p48x * 0.28,
-          y: (lms[48].y * ph * 0.55 + (sumLy / cntL) * 0.45)
-        };
-      }
-
-      // 肉质右鼻翼外缘（图像右侧 x 最大点）
-      const rightAlarIds = [278, 294, 331, 439];
-      let maxRx = -Infinity, sumRy = 0, cntR = 0;
-      for (const id of rightAlarIds) {
-        if (lms[id]) {
-          const px = lms[id].x * pw;
-          if (px > maxRx) maxRx = px;
-          sumRy += lms[id].y * ph;
-          cntR++;
-        }
-      }
-      if (cntR > 0) {
-        const p278x = lms[278].x * pw;
-        pts.noseR = {
-          x: maxRx * 0.72 + p278x * 0.28,
-          y: (lms[278].y * ph * 0.55 + (sumRy / cntR) * 0.45)
-        };
-      }
-
       return pts;
     }
 
@@ -4230,8 +4190,9 @@
           'FACE IDENTITY AND ANATOMY:',
           '- Preserve the person’s recognizable identity, underlying facial anatomy, face shape, facial proportions and natural asymmetry. Preserve identity-bearing features, not age-related skin damage. The BASE SKIN must intentionally look younger and healthier than the reference photo.',
           '- Preserve eye spacing and shape, eyebrow position, nose bridge and nostril width, mouth width, chin and jaw proportions. Preserve ethnicity and gender presentation; do NOT preserve the source skin’s apparent age. Rejuvenate age-related surface appearance as specified in BASE SKIN AGE POLICY.',
-          '- LIP SHAPE — HIGH PRIORITY: reconstruct the upper and lower lip as one coherent, anatomically plausible mouth. Keep the left and right mouth corners at the supplied landmark positions and keep the mouth centered on the facial midline. The left and right halves should have balanced width, contour curvature, volume and vermilion-border definition. Correct unintended AI-generated left/right mismatch, uneven lip thickness, crooked cupid’s bow, duplicated edges, warped corners and asymmetrical lipstick-like outlines. Do NOT make the lips perfectly mirrored or unnaturally artificial; retain only subtle real-human asymmetry visible in the reference photo. Keep the mouth opening and lip closure consistent with the reference.',
-          '- Treat the mouth landmarks and measured distances as hard anchors. Do not shift the mouth, widen it, shrink it, tilt it or change its vertical position to create symmetry. Correct contour balance locally around the fixed anchors only.',
+          '- NOSE SHAPE — HIGH PRIORITY: keep the nasal bridge, true nose tip (pronasale), columella and left/right alar wings anatomically aligned. The bridge-to-tip axis must remain centered and continuous. Balance both nostril wings in width, height, curvature and shading; remove accidental one-sided bulges, skewed nostril rims, duplicated nostril edges and a visibly crooked tip. Preserve only subtle real-human asymmetry, never a conspicuously tilted or lopsided nose.',
+          '- LIP SHAPE — HIGH PRIORITY: reconstruct the upper and lower lip as one coherent, anatomically plausible mouth. Keep the mouth centered on the facial midline. Balance left/right corner height, width, contour curvature, upper/lower lip thickness and vermilion-border definition. The Cupid’s bow and lower-lip center should align naturally with the philtrum and nose centerline. Correct unintended AI-generated mismatch, uneven lip thickness, crooked Cupid’s bow, duplicated edges, warped corners and asymmetric lipstick-like outlines. Preserve only subtle real-human asymmetry; do not retain a visibly crooked, twisted or lopsided mouth. Keep the mouth opening and lip closure consistent with the reference.',
+          '- Treat the nose and mouth landmark positions and measured distances as hard anchors for placement and scale, but do not let a noisy single landmark create a visibly crooked feature. Keep the nose axis and mouth centerline coherent; make local contour corrections around the anchors without moving the overall nose or mouth.',
           '- CONTROLLED REJUVENATION IS REQUIRED FOR BASE SKIN: create a naturally younger adult appearance than the reference photo while keeping the same person’s identity and underlying facial anatomy. Do not change eye size, nose width, lip volume, jaw shape, face proportions, ethnicity or gender presentation. No glamor filter, doll-like beauty, cosmetic makeup or identity replacement.',
           '- Reconstruct only texture information that is not visible in the photo conservatively. Do not invent distinctive marks or alter anatomy.',
           '',
@@ -4244,12 +4205,12 @@
           '',
           'SKIN SHADING AND MATERIAL — NATURAL BASE SKIN, LOW-RELIEF TEXTURE, CRISP UV OUTPUT:',
           '- Produce a clean native 1024 × 1024 UV texture. Crispness means accurate feature placement and clean UV detail, NOT exaggerated skin microtexture, pore contrast, sharpening or etched lines. The skin surface must read as healthy, calm, youthful adult skin at normal viewing size.',
-          '- SKIN MICROTEXTURE LIMIT — CRITICAL: pores must be tiny, sparse, soft-edged and very low contrast, barely noticeable at 100% view. Use only a faint, fine, uniform natural skin grain. Do not draw individual dark pore holes, crater-like pores, stippling, speckles, rough bumps or high-contrast pore clusters. Keep lip detail localized to the lips; do not spread lip-like line texture onto cheeks.',
+          '- SKIN MICROTEXTURE LIMIT — CRITICAL: at 100% view, individual pores should be virtually invisible. Use only a barely perceptible, uniform fine-grain signal with no readable pore pattern. Do not draw pore holes, dots, craters, stippling, speckles, rough bumps, pigment clusters or high-contrast texture anywhere on the cheeks, forehead, nose or chin. Do not sharpen or emboss skin grain. Keep lip detail localized to the lips; do not spread lip-like line texture onto cheeks.',
           '- Avoid blur, softness, painterly smearing, denoising waxiness, low-resolution pixelation, JPEG artifacts, ringing, halos, excessive sharpening and fake texture overlays.',
           '- Keep eyes, nostrils, lips and UV details cleanly resolved, but keep skin luminance and chroma transitions soft and broad. No high-pass sharpening on skin. No etched grooves, black creases, dark pore dots, edge halos or exaggerated local contrast.',
           '- If the image model internally generates below 1024 pixels, perform a detail-preserving high-quality upscale before final output; do not simply stretch a blurry preview.',
           '- Create realistic skin color continuity across UV seams and between forehead, temples, cheeks, nose, lips, chin and neck transition areas.',
-          '- BASE SKIN AGE TARGET — STRONG REJUVENATION: the base layer should resemble healthy, well-cared-for adult skin several years younger than the reference, without changing identity or anatomy. Remove wrinkles rather than merely soften them: no forehead lines, frown lines, crow’s feet, under-eye creases, nasolabial grooves, marionette lines, neck creases, age spots, sun spots, freckles, melasma, mottled pigmentation or rough scaly patches. Skin tone should be broadly even with only gentle natural color variation. Keep a smooth, supple surface with extremely subtle fine grain; pores must not be individually readable. Do not create a pore map, wrinkle map or age-detail texture in this BASE SKIN layer. Do not reshape the skull, jaw or facial features; do not make the skin plastic, waxy or airbrushed.',
+          '- BASE SKIN AGE TARGET — STRONG REJUVENATION: the base layer must look like healthy, youthful adult skin clearly younger than the reference. Remove visible wrinkles rather than soften them: no forehead lines, frown lines, crow’s feet, under-eye creases, nasolabial grooves, marionette lines or neck creases. Remove visible age spots, sun spots, freckles, melasma, mottled pigmentation and rough patches. Use broad, even skin tone with only subtle natural color variation. No visible pore pattern, no wrinkle map, no age-detail texture in this BASE SKIN layer. Preserve identity and anatomy; do not make skin plastic, waxy or airbrushed.',
           '- Preserve believable facial lighting. Convert the photo lighting into coherent skin albedo; do not paint hard cast shadows or photographic background into the texture.',
           '- Keep hair, hairstyle, ears/background clutter, clothing and scene background OUT of the skin texture. Do not paint hair strands over the forehead or temples. Hair itself belongs to avatar hair assets, not the skin texture.',
           '- BLEND ONLY THE SOURCE-PHOTO-TO-SYNTHESIZED-SKIN JOIN: soften the transition where the original central photo-derived skin meets the AI-synthesized lateral temple, cheek and jaw extensions. This instruction applies ONLY to that internal reconstruction join. Do NOT feather, blur, darken, fade or vignette the outer boundary of the valid UV skin island; keep its outermost valid skin pixels naturally skin-colored with stable luminance and texture, as specified below.',
