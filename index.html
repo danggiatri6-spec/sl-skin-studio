@@ -2811,6 +2811,20 @@
         applyUvIslandPadding(outD, uvMask, state.paddingPx, yStart, yEnd);
       }
 
+      // Restore the aperture from the SL base after every blend/padding pass.
+      // This also prevents UV-island padding from bleeding photo pixels into the eye opening.
+      for (let p=0;p<eyeOpeningMask.length;p++) {
+        const coverage=eyeOpeningMask[p];
+        if(coverage<=0)continue;
+        const o=p*4,inv=1-coverage;
+        outD[o]=Math.round(outD[o]*inv+baseD[o]*coverage);
+        outD[o+1]=Math.round(outD[o+1]*inv+baseD[o+1]*coverage);
+        outD[o+2]=Math.round(outD[o+2]*inv+baseD[o+2]*coverage);
+        faceRgbBuf[o]=Math.round(faceRgbBuf[o]*inv+baseD[o]*coverage);
+        faceRgbBuf[o+1]=Math.round(faceRgbBuf[o+1]*inv+baseD[o+1]*coverage);
+        faceRgbBuf[o+2]=Math.round(faceRgbBuf[o+2]*inv+baseD[o+2]*coverage);
+      }
+
       // Aperture pixels remain opaque and come from the SL base template, not the
       // source photo. Optional cavity shading uses the same antialiased coverage.
       if (state.darkenEyeSlit) {
