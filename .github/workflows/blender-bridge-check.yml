@@ -49,3 +49,8 @@ jobs:
           node public/js/tests/uv-projector.test.mjs
           node --check public/js/image-loader.js
           node public/js/tests/image-loader.test.mjs
+
+      - name: Check constrained ARAP mesh solver
+        run: |
+          node --check public/js/arap-mesh.js
+          node public/js/tests/arap-mesh.test.mjs
