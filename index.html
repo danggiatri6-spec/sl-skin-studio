@@ -2784,6 +2784,20 @@
       }
 
       const toC = (x, y) => [ox + x * scale, oy + y * scale];
+      if (state.photoFaceMaskData && state.photoFaceMaskData.length === state.photoW * state.photoH) {
+        const overlay = makeCanvas(state.photoW, state.photoH);
+        const octx = overlay.getContext('2d');
+        const image = octx.createImageData(state.photoW, state.photoH);
+        for (let i = 0; i < state.photoFaceMaskData.length; i++) {
+          const a = state.photoFaceMaskData[i], edit = state.photoMaskEdits ? state.photoMaskEdits[i] : 0, k = i * 4;
+          if (edit < 0) { image.data[k]=244; image.data[k+1]=63; image.data[k+2]=94; image.data[k+3]=115; }
+          else if (edit > 0) { image.data[k]=34; image.data[k+1]=197; image.data[k+2]=94; image.data[k+3]=145; }
+          else if (a > 0.035) { image.data[k]=34; image.data[k+1]=197; image.data[k+2]=94; image.data[k+3]=Math.round(105*a); }
+          else { image.data[k]=244; image.data[k+1]=63; image.data[k+2]=94; image.data[k+3]=34; }
+        }
+        octx.putImageData(image,0,0);
+        ctx.drawImage(overlay,ox,oy,state.photoW*scale,state.photoH*scale);
+      }
 
       // 真实脸部外轮廓：直接使用 MediaPipe FACE_OVAL 点，不用矩形框猜脸型。
       if (state.photoLandmarks && document.getElementById('showPhotoLandmarksToggle').checked) {
