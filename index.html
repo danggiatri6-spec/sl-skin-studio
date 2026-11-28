@@ -2505,9 +2505,9 @@
         if (!p || !Number.isFinite(p.u) || !Number.isFinite(p.v)) throw new Error('缺少眼裂 UV 控制点：' + id);
         return { x: p.u * TEX_SIZE, y: p.v * TEX_SIZE };
       };
-      const curveThrough = pts => {
+      const curveThrough = (pts, moveToStart = true) => {
         if (pts.length < 2) throw new Error('眼裂曲线控制点不足');
-        ctx.moveTo(pts[0].x, pts[0].y);
+        if (moveToStart) ctx.moveTo(pts[0].x, pts[0].y);
         const dist = (a,b) => Math.hypot(b.x-a.x,b.y-a.y);
         const knot = (a,b) => Math.max(1e-4, Math.sqrt(dist(a,b)));
         for (let i=0;i<pts.length-1;i++) {
@@ -2531,8 +2531,8 @@
       const drawEye=(upperIds,lowerIds)=>{
         const upper=upperIds.map(point),lower=lowerIds.map(point);
         curveThrough(upper);
-        // Lower lid begins at the upper curve's inner endpoint and returns to its start.
-        curveThrough(lower.slice(1));
+        // Continue from the inner corner along the lower lid back to the outer corner.
+        curveThrough(lower, false);
         ctx.closePath();
       };
       ctx.beginPath();
