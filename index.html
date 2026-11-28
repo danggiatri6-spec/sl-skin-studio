@@ -449,9 +449,9 @@
 
       <div id="threeContainer" class="flex-1 min-h-0 relative bg-slate-950 overflow-hidden">
         <div id="threePlaceholder" class="absolute inset-0 flex flex-col items-center justify-center p-4 text-center pointer-events-none z-10">
-          <div class="text-xs font-semibold text-slate-300 mb-1">正在加载 Second Life 原生经典头部网格...</div>
+          <div class="text-xs font-semibold text-slate-300 mb-1">正在加载 Second Life 原生经典 Avatar 完整身体...</div>
           <div id="threeStatusText" class="text-[10px] text-slate-400 leading-relaxed max-w-[240px]">
-            内置模型为 Linden Lab Viewer 的 avatar_head.llm（经典原生 Avatar）。也可导入 .llm / .dae / .glb / .obj。
+            内置模型由官方 avatar_head.llm、avatar_upper_body.llm、avatar_lower_body.llm 组成（经典原生 Avatar）。也可导入 .llm / .dae / .glb / .obj。
           </div>
         </div>
       </div>
@@ -3663,7 +3663,94 @@
       }
     }
 
+    function mountNativeClassicAvatar(head, upperBody, lowerBody) {
+      const t = state.three;
+      if (t.modelRoot) {
+        t.scene.remove(t.modelRoot);
+        t.modelRoot = null;
+      }
+      const wrapper = new THREE.Group();
+      const headGroup = new THREE.Group();
+      headGroup.name = 'SL_Classic_Head';
+      head.name = 'SecondLifeClassicAvatarHead';
+      upperBody.name = 'SecondLifeClassicAvatarUpperBody';
+      lowerBody.name = 'SecondLifeClassicAvatarLowerBody';
+      headGroup.add(head);
+      wrapper.add(headGroup, upperBody, lowerBody);
+
+      // Keep all original LLM transforms intact. Normalize the assembled avatar
+      // once as a group; never center each body part independently.
+      const bounds = new THREE.Box3().setFromObject(wrapper);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      bounds.getSize(size);
+      bounds.getCenter(center);
+      const maxDim = Math.max(size.x, size.y, size.z, 1e-4);
+      wrapper.position.sub(center);
+      wrapper.scale.setScalar(0.78 / maxDim);
+
+      const skinMaterial = () => new THREE.MeshStandardMaterial({
+        color: 0xc99b83, roughness: 0.62, metalness: 0,
+        side: THREE.DoubleSide
+      });
+      const headMaterial = new THREE.MeshStandardMaterial({
+        map: t.headTexture, roughness: 0.56, metalness: 0.02,
+        side: THREE.DoubleSide
+      });
+      head.material = headMaterial;
+      upperBody.material = skinMaterial();
+      lowerBody.material = skinMaterial();
+      t.headMaterials = [headMaterial];
+      t.scene.add(wrapper);
+      t.modelRoot = wrapper;
+      t.nativeAvatarParts = { head, upperBody, lowerBody, headGroup };
+      const exportButton = document.getElementById('exportBlenderInputBtn');
+      if (exportButton) exportButton.disabled = false;
+
+      const autoYaw = detectFrontYawFromUV(headGroup);
+      wrapper.rotation.y = THREE.MathUtils.degToRad(autoYaw);
+      buildHeadUvTopology(headGroup);
+      document.getElementById('threePlaceholder').classList.add('hidden');
+      document.getElementById('modelInfoText').textContent =
+        'SL Classic · Head / Upper / Lower';
+      document.getElementById('threeStatusText').textContent =
+        '已加载 Linden Lab 官方经典 Avatar 完整基础身体（头、上身、下身）；Shape Morph 尚未应用。';
+      updateThreeHeadTexture();
+    }
+
     async function tryAutoLoadNativeHead() {
+      const statusEl = document.getElementById('threeStatusText');
+      const placeholderEl = document.getElementById('threePlaceholder');
+      placeholderEl.classList.remove('hidden');
+      statusEl.textContent = '正在读取 Linden Lab 官方经典 Avatar 完整身体...';
+      try {
+        const base = './public/models/secondlife-classic/';
+        const files = ['avatar_head.llm', 'avatar_upper_body.llm', 'avatar_lower_body.llm'];
+        const buffers = await Promise.all(files.map(async name => {
+          const response = await fetch(base + name, { cache: 'no-cache' });
+          if (!response.ok) throw new Error(name + ' 尚未部署（HTTP ' + response.status + '）');
+          return response.arrayBuffer();
+        }));
+        const [head, upperBody, lowerBody] = buffers.map(parseLindenBinaryMesh);
+        mountNativeClassicAvatar(head, upperBody, lowerBody);
+        const totalVertices = [head, upperBody, lowerBody].reduce((sum, part) =>
+          sum + (part.userData.llm?.vertexCount || 0), 0);
+        const totalFaces = [head, upperBody, lowerBody].reduce((sum, part) =>
+          sum + (part.userData.llm?.faceCount || 0), 0);
+        document.getElementById('modelInfoText').textContent =
+          'SL Classic · ' + totalVertices.toLocaleString() + ' vertices';
+        statusEl.textContent =
+          '官方完整经典 Avatar 已加载：' + totalVertices.toLocaleString() +
+          ' vertices / ' + totalFaces.toLocaleString() +
+          ' faces。当前为 neutral base，Morph 滑块尚未应用。';
+        setStatus('已加载 Second Life 原生经典完整 Avatar');
+      } catch (err) {
+        console.error('原生完整 Avatar 加载失败:', err);
+        statusEl.textContent = '完整 Avatar 加载失败：' + err.message;
+        setStatus('原生 SL Avatar 加载失败');
+      }
+    }
+
       const statusEl = document.getElementById('threeStatusText');
       const placeholderEl = document.getElementById('threePlaceholder');
       placeholderEl.classList.remove('hidden');
