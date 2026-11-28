@@ -15,5 +15,5 @@ assert.deepEqual(out.groups.map(g=>g.key),['browL','eyeL']);
 assert.equal(out.groups.find(g=>g.key==='eyeL').controlCount,8);
 assert.ok(out.residuals.every(r=>r.errorPx<.02),'each local TPS must interpolate its anchors');
 assert.equal(projected[2],7,'depth must not change');
-assert.ok(Math.abs(projected[0]-300)<.1,'UV outside feature supports must remain unchanged');
+assert.ok(Math.abs(projected[15]-900)<.1,'UV outside feature supports must remain unchanged');
 console.log('Localized semantic TPS tests passed');
