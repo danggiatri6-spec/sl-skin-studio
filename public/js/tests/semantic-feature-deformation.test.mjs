@@ -29,10 +29,10 @@ const beforeFar=[projected[projected.length-3],projected[projected.length-2]];
 const result=applySemanticFeatureDeformation({projected,uvs,controls});
 
 assert.deepEqual(result.groups.map(g=>g.key),['browL','eyeL']);
-assert.ok(result.groups.find(g=>g.key==='eyeL').scaleX>1.4);
-assert.ok(result.groups.find(g=>g.key==='eyeL').scaleY<.7);
-assert.ok(result.groups.find(g=>g.key==='browL').scaleX>1.1);
-assert.ok(result.groups.find(g=>g.key==='browL').scaleY<.9);
+assert.ok(result.groups.find(g=>g.key==='eyeL').scaleX>1400);
+assert.ok(result.groups.find(g=>g.key==='eyeL').scaleY>550 && result.groups.find(g=>g.key==='eyeL').scaleY<700);
+assert.ok(result.groups.find(g=>g.key==='browL').scaleX>1100);
+assert.ok(result.groups.find(g=>g.key==='browL').scaleY>700 && result.groups.find(g=>g.key==='browL').scaleY<900);
 assert.ok(result.maxAnchorErrorPx<.05, 'all semantic anchors should remain exact after overlapping regional blends');
 for(let i=0;i<controls.length;i++) {
   const p=controls[i];
