@@ -62,3 +62,25 @@ for(const anchor of [{u:.31,v:.34,x:75,y:69},{u:.69,v:.66,x:166,y:133}]){
   assert.ok(Math.hypot(x-anchor.x,y-anchor.y)<0.05,'the exported Float32 grid must still hit the anchor in the app sampler');
 }
 
+
+
+// Regression: UV coordinates and photo coordinates may have opposite handedness.
+// Fold detection must compare the solved photo grid with its own initial photo grid,
+// not with normalized UV coordinates.
+const reversedX=new Float32Array((gridCols+1)*(gridRows+1));
+const reversedY=new Float32Array(reversedX.length);
+for(let row=0;row<=gridRows;row++)for(let col=0;col<=gridCols;col++){
+  const i=row*(gridCols+1)+col;
+  reversedX[i]=100+col*10;
+  reversedY[i]=400-row*10;
+}
+const reversedPatch=solveArapGridPatch({
+  gridX:reversedX,gridY:reversedY,gridCols,gridRows,
+  uvMinU,uvMaxU,uvMinV,uvMaxV,paddingCells:2,iterations:4,
+  anchors:[
+    {id:'reversed-a',u:.31,v:.34,x:133,y:366},
+    {id:'reversed-b',u:.69,v:.66,x:169,y:334}
+  ]
+});
+assert.equal(reversedPatch.foldFree,true,'unchanged reversed photo-space orientation must not be reported as a fold');
+assert.ok(reversedPatch.maxAnchorErrorPx<0.05,'reversed-orientation grid must still satisfy bilinear anchors');
