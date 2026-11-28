@@ -4122,6 +4122,19 @@
         bakeAllTextures();
       });
       alignCanvas.addEventListener('pointerup', () => { state.draggingPhotoNoseId = null; });
+      const setMaskMode = mode => {
+        state.maskBrushMode=mode; state.maskBrushActive=true;
+        document.getElementById('maskEraseBtn').className=mode==='erase'?'px-2 py-1 rounded bg-rose-700 text-white text-[10px]':'px-2 py-1 rounded bg-slate-700 text-slate-200 text-[10px]';
+        document.getElementById('maskRestoreBtn').className=mode==='restore'?'px-2 py-1 rounded bg-emerald-700 text-white text-[10px]':'px-2 py-1 rounded bg-slate-700 text-slate-200 text-[10px]';
+        setStatus(mode==='erase'?'修边模式：拖动擦除头发和背景':'修边模式：拖动补回脸部皮肤');
+      };
+      document.getElementById('maskEraseBtn').addEventListener('click',()=>setMaskMode('erase'));
+      document.getElementById('maskRestoreBtn').addEventListener('click',()=>setMaskMode('restore'));
+      document.getElementById('maskBrushSize').addEventListener('input',e=>{state.maskBrushSize=Number(e.target.value);document.getElementById('maskBrushSizeLabel').textContent=e.target.value;});
+      document.getElementById('maskResetBtn').addEventListener('click',()=>{
+        if(state.photoMaskEdits)state.photoMaskEdits.fill(0);
+        buildPhotoFaceOvalMask();bakeAllTextures();setStatus('已重置手工修边，恢复自动识别蒙版');
+      });
 
       // 5) 中栏槽位标签与显示开关
       document.querySelectorAll('.slot-tab').forEach(btn => {
