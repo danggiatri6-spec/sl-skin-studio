@@ -154,6 +154,98 @@ export function solveHardConstrainedArap({vertices,triangles,anchors,iterations=
 }
 
  
+
+function solveDenseSystem(A,b){
+  const n=b.length,M=A.map((row,i)=>[...row,b[i]]);
+  for(let col=0;col<n;col++){
+    let pivot=col,best=Math.abs(M[col][col]);
+    for(let row=col+1;row<n;row++)if(Math.abs(M[row][col])>best){best=Math.abs(M[row][col]);pivot=row;}
+    if(best<1e-11)throw new Error('Bilinear ARAP constraints are dependent or ill-conditioned');
+    if(pivot!==col)[M[pivot],M[col]]=[M[col],M[pivot]];
+    const d=M[col][col];for(let j=col;j<=n;j++)M[col][j]/=d;
+    for(let row=0;row<n;row++)if(row!==col){const f=M[row][col];for(let j=col;j<=n;j++)M[row][j]-=f*M[col][j];}
+  }
+  return M.map(row=>row[n]);
+}
+
+// ARAP with exact bilinear interpolation constraints. Each landmark is a sparse
+// row of B (four grid vertices); after every global step we project onto Bq=t
+// using the minimum weighted-norm correction. This matches the studio's existing
+// bilinear UV sampler exactly, unlike adding invisible off-grid vertices.
+export function solveBilinearConstrainedArap({vertices,triangles,anchors,boundary=[],iterations=10}){
+  const n=vertices.length,q=vertices.map(p=>[+p[0],+p[1]]),edges=buildEdges(triangles);
+  const fixedMask=new Uint8Array(n),fixedValues=new Map();
+  for(const a of boundary){
+    if(!Number.isInteger(a.index)||a.index<0||a.index>=n||!Array.isArray(a.target))throw new TypeError('invalid ARAP boundary pin');
+    fixedMask[a.index]=1;fixedValues.set(a.index,a.target.slice());q[a.index]=a.target.slice();
+  }
+  const constraints=(anchors||[]).map(a=>{
+    if(!Array.isArray(a.indices)||!Array.isArray(a.weights)||a.indices.length!==4||a.weights.length!==4||!Array.isArray(a.target))throw new TypeError('invalid bilinear ARAP constraint');
+    const terms=a.indices.map((index,k)=>({index,weight:a.weights[k]}));
+    if(terms.some(t=>!Number.isInteger(t.index)||t.index<0||t.index>=n||!Number.isFinite(t.weight)))throw new TypeError('invalid bilinear ARAP support');
+    if(terms.some(t=>fixedMask[t.index]&&Math.abs(t.weight)>1e-12))throw new Error('ARAP landmark support touches pinned patch boundary: '+(a.id||'unnamed'));
+    return {...a,terms};
+  });
+  if(!constraints.length)throw new Error('bilinear ARAP requires landmark constraints');
+  const diag=new Float64Array(n),adj=Array.from({length:n},()=>[]),incident=Array.from({length:n},()=>[]);
+  for(const [i,j] of edges){diag[i]++;diag[j]++;adj[i].push([j,1]);adj[j].push([i,1]);incident[i].push(j);incident[j].push(i);}
+  const invWeight=Float64Array.from(diag,(d,i)=>fixedMask[i]||d===0?0:1/d);
+  const rotations=Array.from({length:n},()=>[1,0]);
+  const projectAxis=axis=>{
+    const residual=constraints.map(a=>a.target[axis]-a.terms.reduce((sum,t)=>sum+t.weight*q[t.index][axis],0));
+    const m=constraints.length,G=Array.from({length:m},()=>new Array(m).fill(0));
+    for(let a=0;a<m;a++)for(let b=0;b<=a;b++){
+      let value=0;
+      for(const ta of constraints[a].terms)for(const tb of constraints[b].terms)
+        if(ta.index===tb.index)value+=ta.weight*tb.weight*invWeight[ta.index];
+      G[a][b]=G[b][a]=value;
+    }
+    const lambda=solveDenseSystem(G,residual),delta=new Float64Array(n);
+    for(let k=0;k<m;k++)for(const term of constraints[k].terms)
+      delta[term.index]+=term.weight*invWeight[term.index]*lambda[k];
+    for(let i=0;i<n;i++)if(!fixedMask[i])q[i][axis]+=delta[i];
+  };
+  const solveAxis=axis=>{
+    const rhs=new Float64Array(n);
+    for(const [i,j] of edges){
+      const [ci,si]=rotations[i],[cj,sj]=rotations[j];
+      const ref=[vertices[i][0]-vertices[j][0],vertices[i][1]-vertices[j][1]];
+      const ri=rotate(ref,ci,si),rj=rotate(ref,cj,sj),desired=(ri[axis]+rj[axis])*0.5;
+      rhs[i]+=desired;rhs[j]-=desired;
+      if(fixedMask[i])rhs[j]+=q[i][axis];
+      if(fixedMask[j])rhs[i]+=q[j][axis];
+    }
+    const result=solveCg(diag,adj,rhs,fixedMask);
+    for(const [i,p] of fixedValues)result[i]=p[axis];
+    return result;
+  };
+  for(let iter=0;iter<iterations;iter++){
+    for(let i=0;i<n;i++){
+      let dot=0,cr=0;
+      for(const j of incident[i]){
+        const px=vertices[i][0]-vertices[j][0],py=vertices[i][1]-vertices[j][1];
+        const dx=q[i][0]-q[j][0],dy=q[i][1]-q[j][1];
+        dot+=px*dx+py*dy;cr+=px*dy-py*dx;
+      }
+      const angle=Math.atan2(cr,dot);rotations[i]=[Math.cos(angle),Math.sin(angle)];
+    }
+    const x=solveAxis(0),y=solveAxis(1);
+    for(let i=0;i<n;i++)if(!fixedMask[i])q[i]=[x[i],y[i]];
+    for(const [i,p] of fixedValues)q[i]=p.slice();
+    projectAxis(0);projectAxis(1);
+  }
+  const residuals=constraints.map(a=>{
+    const x=a.terms.reduce((s,t)=>s+t.weight*q[t.index][0],0);
+    const y=a.terms.reduce((s,t)=>s+t.weight*q[t.index][1],0);
+    return {id:a.id,errorPx:Math.hypot(x-a.target[0],y-a.target[1]),mapped:{x,y},target:a.target.slice()};
+  });
+  const signedAreas=triangles.map(([a,b,c])=>cross(q[a],q[b],q[c])*0.5);
+  const referenceAreas=triangles.map(([a,b,c])=>cross(vertices[a],vertices[b],vertices[c])*0.5);
+  const flippedTriangles=signedAreas.map((area,i)=>({index:i,area,referenceArea:referenceAreas[i]}))
+    .filter(x=>Math.abs(x.referenceArea)<1e-12||area*x.referenceArea<=0);
+  return {vertices:q,residuals,maxAnchorErrorPx:Math.max(0,...residuals.map(r=>r.errorPx)),flippedTriangles,foldFree:flippedTriangles.length===0};
+}
+
 // Convenience adapter for the studio's regular UV grid. It extracts one compact
 // eye-region patch, triangulates each quad, inserts the photo/UV landmarks as
 // actual vertices, pins the patch boundary, and returns the solved grid samples.
@@ -161,6 +253,52 @@ export function solveArapGridPatch({
   gridX,gridY,gridCols,gridRows,
   uvMinU,uvMaxU,uvMinV,uvMaxV,
   anchors,paddingCells=6,iterations=10
+}){
+  if(!(gridX instanceof Float32Array||gridX instanceof Float64Array)||
+     !(gridY instanceof Float32Array||gridY instanceof Float64Array)||
+     gridX.length!==gridY.length||gridX.length!==(gridCols+1)*(gridRows+1))
+    throw new TypeError('invalid regular grid buffers');
+  const du=(uvMaxU-uvMinU)/gridCols,dv=(uvMaxV-uvMinV)/gridRows;
+  const valid=(anchors||[]).filter(a=>[a.u,a.v,a.x,a.y].every(Number.isFinite));
+  if(!valid.length)throw new Error('eye ARAP patch requires anchors');
+  const cVals=valid.map(a=>Math.floor((a.u-uvMinU)/du));
+  const rVals=valid.map(a=>Math.floor((a.v-uvMinV)/dv));
+  const c0=Math.max(0,Math.min(...cVals)-paddingCells),c1=Math.min(gridCols,Math.max(...cVals)+1+paddingCells);
+  const r0=Math.max(0,Math.min(...rVals)-paddingCells),r1=Math.min(gridRows,Math.max(...rVals)+1+paddingCells);
+  const width=c1-c0+1,height=r1-r0+1;
+  if(width<2||height<2)throw new Error('ARAP patch is too small');
+  const vertices=[],triangles=[],globalIds=[];
+  const localIndex=(col,r)=>(r-r0)*width+(col-c0);
+  for(let r=r0;r<=r1;r++)for(let col=c0;col<=c1;col++){
+    const gid=r*(gridCols+1)+col;
+    vertices.push([gridX[gid],gridY[gid]]);globalIds.push(gid);
+  }
+  for(let r=r0;r<r1;r++)for(let col=c0;col<c1;col++){
+    const a=localIndex(col,r),b=localIndex(col+1,r),d=localIndex(col,r+1),e=localIndex(col+1,r+1);
+    triangles.push([a,b,e],[a,e,d]);
+  }
+  const constraints=valid.map(a=>{
+    const fc=Math.max(0,Math.min(gridCols-1e-8,(a.u-uvMinU)/du));
+    const fr=Math.max(0,Math.min(gridRows-1e-8,(a.v-uvMinV)/dv));
+    const col=Math.floor(fc),r=Math.floor(fr),tx=fc-col,ty=fr-r;
+    const ids=[localIndex(col,r),localIndex(col+1,r),localIndex(col,r+1),localIndex(col+1,r+1)];
+    if(ids.some(i=>i<0||i>=vertices.length))throw new Error('ARAP anchor fell outside extracted patch: '+(a.id||'unnamed'));
+    return {id:a.id,indices:ids,weights:[(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty],target:[a.x,a.y]};
+  });
+  const boundary=[];
+  for(let r=0;r<height;r++)for(let col=0;col<width;col++){
+    if(r===0||col===0||r===height-1||col===width-1){
+      const index=r*width+col;boundary.push({index,target:vertices[index]});
+    }
+  }
+  const solved=solveBilinearConstrainedArap({vertices,triangles,anchors:constraints,boundary,iterations});
+  const outX=new Float32Array(gridX),outY=new Float32Array(gridY);
+  for(let i=0;i<globalIds.length;i++){outX[globalIds[i]]=solved.vertices[i][0];outY[globalIds[i]]=solved.vertices[i][1];}
+  return {
+    gridX:outX,gridY:outY,patch:{c0,c1,r0,r1,width,height},
+    anchorResults:solved.residuals,flippedTriangles:solved.flippedTriangles,
+    maxAnchorErrorPx:solved.maxAnchorErrorPx,foldFree:solved.foldFree
+  };
 }){
   if(!(gridX instanceof Float32Array||gridX instanceof Float64Array)||
      !(gridY instanceof Float32Array||gridY instanceof Float64Array)||
