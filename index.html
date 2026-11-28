@@ -448,7 +448,7 @@
     import { buildFeatureTransforms, mapFeatureSample } from './public/js/feature-transform.js';
     import { parseLindenMesh, bindUvLandmarks } from './public/js/sl-avatar-mesh.js';
     import { fitOrthographicPhotoCamera } from './public/js/camera-projection.js';
-    import { bakeProjectedView } from './public/js/uv-projector.js';
+    import { bakeProjectedView, featherProjectedAlpha } from './public/js/uv-projector.js';
 
     // 过滤 MediaPipe TFLite WASM 发往 stderr 的无害 INFO 日志
     const _origConsoleError = console.error.bind(console);
@@ -2837,20 +2837,33 @@
             sourceAlpha: state.photoFaceMaskData,
             outputSize: TEX_SIZE
           });
+          // The source-photo silhouette already limits the face. Add a second,
+          // UV-space alpha-only feather so the green face region fades into the SL
+          // base texture instead of being stretched to fill the surrounding UV.
+          // RGB is extended only by nearest-edge padding inside this narrow band.
+          const projectedFeather = featherProjectedAlpha({
+            pixels: projected.pixels,
+            coverage: projected.coverage,
+            alpha: projected.alpha,
+            outputSize: TEX_SIZE,
+            radius: clamp(state.featherPx * 0.30, 2, 28),
+            blockedMask: eyeOpeningMask,
+            minAlpha: 0.008
+          });
           let projectedPixels = 0, projectedAlpha = 0;
-          for (let p = 0; p < projected.coverage.length; p++) {
-            if (!projected.coverage[p]) continue;
+          for (let p = 0; p < projectedFeather.coverage.length; p++) {
+            if (!projectedFeather.coverage[p]) continue;
             const px = p % TEX_SIZE, py = Math.floor(p / TEX_SIZE);
             if (py >= 648 || isHeadProtectedPixel(px, py)) continue;
-            const alpha = projected.alpha[p] * 0.94 * (1 - eyeOpeningMask[p]);
+            const alpha = projectedFeather.alpha[p] * 0.94 * (1 - eyeOpeningMask[p]);
             if (alpha <= 0.015) continue;
             const o = p * 4, a = clamp(alpha, 0, 1), inv = 1 - a;
-            faceRgbBuf[o] = projected.pixels[o];
-            faceRgbBuf[o + 1] = projected.pixels[o + 1];
-            faceRgbBuf[o + 2] = projected.pixels[o + 2];
-            outD[o] = Math.round(baseD[o] * inv + projected.pixels[o] * a);
-            outD[o + 1] = Math.round(baseD[o + 1] * inv + projected.pixels[o + 1] * a);
-            outD[o + 2] = Math.round(baseD[o + 2] * inv + projected.pixels[o + 2] * a);
+            faceRgbBuf[o] = projectedFeather.pixels[o];
+            faceRgbBuf[o + 1] = projectedFeather.pixels[o + 1];
+            faceRgbBuf[o + 2] = projectedFeather.pixels[o + 2];
+            outD[o] = Math.round(baseD[o] * inv + projectedFeather.pixels[o] * a);
+            outD[o + 1] = Math.round(baseD[o + 1] * inv + projectedFeather.pixels[o + 1] * a);
+            outD[o + 2] = Math.round(baseD[o + 2] * inv + projectedFeather.pixels[o + 2] * a);
             uvMask[p] = a;
             projectedPixels++;
             projectedAlpha += a;
