@@ -4389,7 +4389,42 @@
       }
 
       const aiInput = document.getElementById('aiTextureInput');
+      const aiCleanInput = document.getElementById('aiCleanTextureInput');
+      const updateAiApplyAvailability = () => {
+        const enabled = state.hasAiClean && state.hasAiCandidate;
+        const b = document.getElementById('applyAiTextureBtn');
+        b.disabled = !enabled;
+        b.className = enabled
+          ? 'px-2 py-1 rounded bg-violet-700 hover:bg-violet-600 border border-violet-500 text-[10px] text-white cursor-pointer'
+          : 'px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-500 cursor-not-allowed';
+      };
+      document.getElementById('importAiCleanTextureBtn').addEventListener('click', () => aiCleanInput.click());
       document.getElementById('importAiTextureBtn').addEventListener('click', () => aiInput.click());
+      const realismSlider=document.getElementById('aiRealismOpacity');
+      realismSlider.addEventListener('input',()=>{
+        state.aiRealismOpacity=Number(realismSlider.value)/100;
+        document.getElementById('aiRealismOpacityValue').textContent=realismSlider.value+'%';
+        if(state.hasAiClean && state.hasAiCandidate) composeAiDualLayers();
+      });
+      aiCleanInput.addEventListener('change',e=>{
+        const file=e.target.files&&e.target.files[0]; if(!file)return;
+        readImageFile(file,img=>{
+          if(img.width!==TEX_SIZE||img.height!==TEX_SIZE){
+            setStatus('完美底图必须严格为 1024×1024，并与 SL 头部 UV 对齐');
+            aiCleanInput.value=''; return;
+          }
+          const cx=state.aiCleanTexture.getContext('2d');
+          cx.clearRect(0,0,TEX_SIZE,TEX_SIZE); cx.drawImage(img,0,0);
+          const pixels=cx.getImageData(0,0,TEX_SIZE,TEX_SIZE);
+          applyEyeOpeningBlackFill(pixels); cx.putImageData(pixels,0,0);
+          state.hasAiClean=true; state.hasAiFinal=false;
+          updateAiApplyAvailability();
+          if(state.hasAiCandidate) composeAiDualLayers();
+          else {state.activeTextureView='ai';document.getElementById('textureViewSelect').value='ai';renderMiddleUvPanel();}
+          setStatus('完美底图已载入。请再导入真实质感层，然后调节透明度。');
+        });
+        aiCleanInput.value='';
+      });
       document.getElementById('exportAiAuditBtn').addEventListener('click', () => {
         if(!state.aiConstraintMetrics){setStatus('请先导入 AI 候选图并完成约束审计');return;}
         downloadJsonFile(state.aiConstraintMetrics,'sl_skin_ai_constraint_audit.json');
@@ -4434,12 +4469,11 @@
           state.hasAiFinal = false;
           const audit = auditAiCandidateConstraints();
           const b = document.getElementById('applyAiTextureBtn');
-          b.disabled = false;
-          b.className = 'px-2 py-1 rounded bg-violet-700 hover:bg-violet-600 border border-violet-500 text-[10px] text-white cursor-pointer';
+          updateAiApplyAvailability();
           state.activeTextureView = 'ai';
           document.getElementById('textureViewSelect').value = 'ai';
           renderMiddleUvPanel();
-          setStatus(`AI 候选已载入并完成约束审计：保护区改动 ${audit.protected.changedPercent}%（最大通道差 ${audit.protected.max}），蒙版外改动 ${audit.outsideMask.changedPercent}%，控制点邻域最大边缘质心偏移 ${audit.maxFeatureEdgeCentroidShiftPx}px。可切换“AI 约束违规诊断”查看：红=五官保护区、橙=蒙版外、青=允许编辑区。审计不能单凭像素判断几何位移。`);
+          setStatus(`真实质感层已载入并完成审计：保护区改动 ${audit.protected.changedPercent}%，蒙版外改动 ${audit.outsideMask.changedPercent}%。还需导入完美底图才能生成双层混合。`);
         });
         aiInput.value = '';
       });
