@@ -64,6 +64,28 @@ export function extractGeometricBoundaryLoops(mesh, epsilon = 1e-5) {
     const allUv = verts.flatMap(v => v.uv);
     const bounds = (arr, key) => ({ min: Math.min(...arr.map(p => p[key])), max: Math.max(...arr.map(p => p[key])) });
     const xyz = key => ({ min: Math.min(...verts.map(p => p[key])), max: Math.max(...verts.map(p => p[key])) });
+    let orderedLoop = null;
+    if (degrees.every(d => d === 2)) {
+      const start = component.reduce((best, id) => {
+        const a = nodes[id].uv[0]?.u ?? Infinity;
+        const b = nodes[best].uv[0]?.u ?? Infinity;
+        return a < b ? id : best;
+      }, component[0]);
+      orderedLoop = [];
+      let previous = -1, current = start;
+      for (let step = 0; step < component.length; step++) {
+        orderedLoop.push(current);
+        const neighbors = adjacency.get(current) || [];
+        const next = neighbors.find(id => id !== previous);
+        if (next === undefined || (next === start && step !== component.length - 1)) {
+          orderedLoop = null;
+          break;
+        }
+        previous = current;
+        current = next;
+      }
+      if (orderedLoop && current !== start) orderedLoop = null;
+    }
     components.push({
       vertexCount: component.length,
       edgeCount: edgeSet.size,
@@ -73,9 +95,43 @@ export function extractGeometricBoundaryLoops(mesh, epsilon = 1e-5) {
       bounds3d: { x: xyz('x'), y: xyz('y'), z: xyz('z') },
       uvBounds: allUv.length ? { u: bounds(allUv, 'u'), v: bounds(allUv, 'v') } : null,
       uvVariantCount: allUv.length,
-      vertices: verts.map(v => ({ x: v.x, y: v.y, z: v.z, uv: v.uv }))
+      vertices: verts.map(v => ({ x: v.x, y: v.y, z: v.z, uv: v.uv })),
+      orderedLoop: orderedLoop?.map(id => {
+        const v = nodes[id];
+        return { x: v.x, y: v.y, z: v.z, uv: v.uv };
+      }) ?? null
     });
   }
   components.sort((a, b) => b.edgeCount - a.edgeCount);
   return { boundaryEdgeCount: boundary.length, componentCount: components.length, components };
+}
+
+
+// The two small, mirrored, upper-front boundary loops in the official classic
+// head mesh are the eye apertures. LLM V is bottom-origin; Canvas V is top-origin.
+export function extractClassicEyeApertures(mesh) {
+  const { components } = extractGeometricBoundaryLoops(mesh);
+  const candidates = components.filter(c =>
+    c.closed && c.orderedLoop?.length >= 8 && c.orderedLoop.length <= 16 &&
+    c.bounds3d.z.min > 1.74 &&
+    c.uvBounds?.v.min > 0.7 &&
+    c.uvBounds?.v.max < 0.85
+  );
+  if (candidates.length !== 2) {
+    throw new Error('Expected exactly two official eye boundary loops; found ' + candidates.length);
+  }
+  candidates.sort((a, b) => a.uvBounds.u.min - b.uvBounds.u.min);
+  const [left, right] = candidates;
+  const eps = 0.002;
+  if (Math.abs(left.uvBounds.u.min + right.uvBounds.u.max - 1) > eps ||
+      Math.abs(left.uvBounds.u.max + right.uvBounds.u.min - 1) > eps ||
+      Math.abs(left.uvBounds.v.min - right.uvBounds.v.min) > eps ||
+      Math.abs(left.uvBounds.v.max - right.uvBounds.v.max) > eps) {
+    throw new Error('Official eye boundary loops are not mirrored in UV space');
+  }
+  const convert = c => c.orderedLoop.map(p => {
+    if (p.uv.length !== 1) throw new Error('Eye boundary contains ambiguous UV seam vertices');
+    return { u: p.uv[0].u, v: 1 - p.uv[0].v };
+  });
+  return { left: convert(left), right: convert(right), source: 'official-avatar_head.llm' };
 }
