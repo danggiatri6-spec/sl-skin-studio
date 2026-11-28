@@ -514,7 +514,6 @@
     import { fitWeightedTPSResidual } from './public/js/photo-uv-mapping.js';
     import { parseLindenBinaryMeshData } from './public/js/llm-parser.js';
     import { drawClassicEyeAperturePath } from './public/js/eye-aperture-mask.js';
-    import { mapEyePointExact } from './public/js/eye-topology.js';
     import { loadImageFile } from './public/js/image-loader.js';
     import { bakeVisibleMeshViewToUv } from './public/js/three-uv-bake.js';
 
@@ -2712,18 +2711,6 @@
 
       // One authoritative aperture mask drives both black fill and optional eye-slit darkening.
       const eyeOpeningMask = buildClassicEyeOpeningMask(uvPts);
-      // Build the six-point correspondences once per bake, not once per pixel.
-      const eyePointSets = [
-        ['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB'],
-        ['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO','eyeRB']
-      ].map(ids=>{
-        const src6=ids.map(id=>state.photoControlPts[id]);
-        const dst6=ids.map(id=>({x:uvPts[id].u,y:uvPts[id].v}));
-        const minU=Math.min(...dst6.map(p=>p.x)),maxU=Math.max(...dst6.map(p=>p.x));
-        const minV=Math.min(...dst6.map(p=>p.y)),maxV=Math.max(...dst6.map(p=>p.y));
-        return {src6,dst6,minU,maxU,minV,maxV,padU:(maxU-minU)*1.2,padV:(maxV-minV)*1.2};
-      });
-
       for (let py = yStart; py < yEnd; py++) {
         const v = (py + 0.5) / TEX_SIZE;
         const fr = clamp((v - UV_MIN_V) / dvCell, 0, rows - 1e-4);
@@ -2748,23 +2735,17 @@
             x: gx[i00] * w00 + gx[i10] * w10 + gx[i01] * w01 + gx[i11] * w11,
             y: gy[i00] * w00 + gy[i10] * w10 + gy[i01] * w01 + gy[i11] * w11
           };
-          let eyeSample=globalSample,insideEyeAperture=false;
-          for(const eye of eyePointSets){
-            if(u<eye.minU-eye.padU||u>eye.maxU+eye.padU||v<eye.minV-eye.padV||v>eye.maxV+eye.padV)continue;
-            const mapped=mapEyePointExact({x:u,y:v},eye.src6,eye.dst6,()=>globalSample);
-            if(mapped===null){insideEyeAperture=true;break;}
-            if(mapped?.radialRatio<=2.2){eyeSample=mapped;break;}
-          }
-          const sx=eyeSample.x,sy=eyeSample.y;
+          // One and only one inverse mapping: target UV -> source-photo pixels.
+          // Eye handles are already constraints in the global TPS/grid solve above.
+          const sx=globalSample.x,sy=globalSample.y;
 
           // 独立 UV Mask = 原照 36 点真实脸型软遮罩 × UV 岛安全边界
           bakeDiag.total++;
           if (Number.isFinite(sx) && Number.isFinite(sy) && sx >= 0 && sy >= 0 && sx < pw - 1 && sy < ph - 1) bakeDiag.inBounds++;
           const pIdx = py * TEX_SIZE + px;
-          const photoMaskAlpha = insideEyeAperture ? 0 : samplePhotoFaceMask(sx, sy);
+          const photoMaskAlpha = samplePhotoFaceMask(sx, sy);
           if (photoMaskAlpha > 0.02) bakeDiag.maskHits++;
-          // Both the exact six-point eye interior and the UV aperture are excluded.
-          // At the contour itself the source sample is the corresponding source handle.
+          // Exclude only the target UV eye-aperture mask; do not warp the eye region twice.
           const apertureCoverage = eyeOpeningMask[pIdx];
           const alpha = photoMaskAlpha * vSafe * (1 - apertureCoverage);
           if (alpha > 0.02) bakeDiag.mappedPixels++;
