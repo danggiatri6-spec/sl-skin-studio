@@ -495,7 +495,10 @@
       { id: 'browRO', idx: 276, label: '右眉尾', group: 'brow',  color: '#a78bfa', mirror: 'browLO', u: 0.725, v: 0.186, w: 1.0 },
       // 双眼 (8)
       { id: 'eyeLO',  idx: 33,  label: '左外眼角', group: 'eye', color: '#34d399', mirror: 'eyeRO',  u: 0.340, v: 0.225, w: 3.0 },
-      { id: 'eyeLI',  idx: 133, label: '左内眼角', group: 'eye', color: '#34d399', mirror: 'eyeRI',  u: 0.409, v: 0.223, w: 3.0 },
+      { id: 'eyeLI',  idx: 133, label: '左内眼角泪阜尖端', group: 'eye', color: '#34d399', mirror: 'eyeRI',  u: 0.409, v: 0.223, w: 5.0 },
+      // Inner-canthus upper/lower neighbors map to distinct points along the official UV contour.
+      { id: 'eyeLInnerUpper', idx: 173, label: '左内眼角上睑邻点', group: 'eye', color: '#34d399', mirror: 'eyeRInnerUpper', u: 0.408, v: 0.221, w: 3.8 },
+      { id: 'eyeLInnerLower', idx: 155, label: '左内眼角下睑邻点', group: 'eye', color: '#34d399', mirror: 'eyeRInnerLower', u: 0.397, v: 0.2245, w: 4.2 },
       // 上眼睑不再只靠单一中点：每只眼睛用三个沿睑缘分布的采样点描述弧线。
       { id: 'eyeLT',  idx: 159, label: '左上眼睑中央', group: 'eye', color: '#34d399', mirror: 'eyeRT',  u: 0.386, v: 0.221, w: 4.0 },
       { id: 'eyeLT1', idx: 158, label: '左上眼睑内侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeRT1', u: 0.407, v: 0.219, w: 3.4 },
@@ -503,13 +506,15 @@
       { id: 'eyeLB',  idx: 145, label: '左下眼睑中央', group: 'eye', color: '#34d399', mirror: 'eyeRB',  u: 0.362, v: 0.228, w: 2.2 },
       { id: 'eyeLL1', idx: 144, label: '左下眼睑外侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeRLO', u: 0.345, v: 0.227, w: 2.0 },
       { id: 'eyeLL2', idx: 153, label: '左下眼睑内侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeRLI', u: 0.385, v: 0.226, w: 2.0 },
-      { id: 'eyeRI',  idx: 362, label: '右内眼角', group: 'eye', color: '#34d399', mirror: 'eyeLI',  u: 0.591, v: 0.223, w: 3.0 },
+      { id: 'eyeRI',  idx: 362, label: '右内眼角泪阜尖端', group: 'eye', color: '#34d399', mirror: 'eyeLI',  u: 0.591, v: 0.223, w: 5.0 },
+      { id: 'eyeRInnerLower', idx: 382, label: '右内眼角下睑邻点', group: 'eye', color: '#34d399', mirror: 'eyeLInnerLower', u: 0.6025, v: 0.2245, w: 4.2 },
       { id: 'eyeRLI', idx: 374, label: '右下眼睑内侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeLL2', u: 0.614, v: 0.226, w: 2.0 },
       { id: 'eyeRB',  idx: 373, label: '右下眼睑中央', group: 'eye', color: '#34d399', mirror: 'eyeLB',  u: 0.638, v: 0.228, w: 2.2 },
       { id: 'eyeRLO', idx: 390, label: '右下眼睑外侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeLL1', u: 0.655, v: 0.227, w: 2.0 },
       { id: 'eyeRO',  idx: 263, label: '右外眼角', group: 'eye', color: '#34d399', mirror: 'eyeLO',  u: 0.660, v: 0.225, w: 3.0 },
       { id: 'eyeRT',  idx: 386, label: '右上眼睑中央', group: 'eye', color: '#34d399', mirror: 'eyeLT',  u: 0.613, v: 0.221, w: 4.0 },
       { id: 'eyeRT1', idx: 385, label: '右上眼睑内侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeLT1', u: 0.592, v: 0.219, w: 3.4 },
+      { id: 'eyeRInnerUpper', idx: 398, label: '右内眼角上睑邻点', group: 'eye', color: '#34d399', mirror: 'eyeLInnerUpper', u: 0.5915, v: 0.221, w: 3.8 },
       { id: 'eyeRT2', idx: 387, label: '右上眼睑外侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeLT2', u: 0.641, v: 0.221, w: 3.4 },
       // 鼻梁只保留鼻根、鼻尖两个轴向控制点；两点 X 坐标强制相同，确保鼻梁始终垂直。
       { id: 'noseBridge', idx: 168, label: '鼻根', group: 'nose', color: '#22d3ee', mirror: null, u: 0.500, v: 0.215, w: 1.6 },
@@ -540,10 +545,12 @@
     const SKELETON_EDGES = [
       ['browLO', 'browLM'], ['browLM', 'browLI'],
       ['browRI', 'browRM'], ['browRM', 'browRO'],
-      ['eyeLO', 'eyeLT2'], ['eyeLT2', 'eyeLT'], ['eyeLT', 'eyeLT1'], ['eyeLT1', 'eyeLI'],
-      ['eyeLI', 'eyeLL2'], ['eyeLL2', 'eyeLB'], ['eyeLB', 'eyeLL1'], ['eyeLL1', 'eyeLO'],
-      ['eyeRI', 'eyeRLI'], ['eyeRLI', 'eyeRB'], ['eyeRB', 'eyeRLO'], ['eyeRLO', 'eyeRO'],
-      ['eyeRO', 'eyeRT2'], ['eyeRT2', 'eyeRT'], ['eyeRT', 'eyeRT1'], ['eyeRT1', 'eyeRI'],
+      ['eyeLO', 'eyeLT2'], ['eyeLT2', 'eyeLT'], ['eyeLT', 'eyeLT1'], ['eyeLT1', 'eyeLInnerUpper'],
+      ['eyeLInnerUpper', 'eyeLI'], ['eyeLI', 'eyeLInnerLower'], ['eyeLInnerLower', 'eyeLL2'],
+      ['eyeLL2', 'eyeLB'], ['eyeLB', 'eyeLL1'], ['eyeLL1', 'eyeLO'],
+      ['eyeRI', 'eyeRInnerLower'], ['eyeRInnerLower', 'eyeRLI'], ['eyeRLI', 'eyeRB'],
+      ['eyeRB', 'eyeRLO'], ['eyeRLO', 'eyeRO'], ['eyeRO', 'eyeRT2'], ['eyeRT2', 'eyeRT'],
+      ['eyeRT', 'eyeRT1'], ['eyeRT1', 'eyeRInnerUpper'], ['eyeRInnerUpper', 'eyeRI'],
       ['noseBridge', 'noseTip'],
       ['noseL', 'noseTip'], ['noseTip', 'noseR'], ['noseL', 'noseR'],
       ['mouthL', 'mouthUpperL'], ['mouthUpperL', 'mouthT'], ['mouthT', 'mouthUpperR'], ['mouthUpperR', 'mouthR'],
@@ -574,14 +581,20 @@
 
     // A bounded work area around both official eye apertures. The photo bake is
     // intentionally restricted to this region while eye alignment is calibrated.
-    function buildEyeFocusPatchMask(uvPts = getEffectiveUvPts(), marginPx = 30) {
+    function buildEyeFocusPatchMask(uvPts = getEffectiveUvPts(), marginPx = 44) {
+      // Expand the working region, then blur its alpha boundary to avoid a hard patch edge.
       const canvas = makeCanvas(TEX_SIZE, TEX_SIZE);
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       drawClassicEyeAperturePath(ctx, TEX_SIZE, uvPts, 2);
       ctx.fillStyle = '#fff'; ctx.fill();
       ctx.strokeStyle = '#fff'; ctx.lineWidth = marginPx * 2;
       ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
-      const rgba = ctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE).data;
+      const featherCanvas = makeCanvas(TEX_SIZE, TEX_SIZE);
+      const featherCtx = featherCanvas.getContext('2d', { willReadFrequently: true });
+      featherCtx.filter = 'blur(16px)';
+      featherCtx.drawImage(canvas, 0, 0);
+      featherCtx.filter = 'none';
+      const rgba = featherCtx.getImageData(0, 0, TEX_SIZE, TEX_SIZE).data;
       const mask = new Float32Array(TEX_SIZE * TEX_SIZE);
       let coveredPixels = 0;
       for (let p = 0; p < mask.length; p++) {
@@ -2741,7 +2754,7 @@
 
       // One authoritative aperture mask drives both black fill and optional eye-slit darkening.
       const eyeOpeningMask = buildClassicEyeOpeningMask(uvPts);
-      const eyeFocusPatch = EYE_FOCUS_ONLY ? buildEyeFocusPatchMask(uvPts, 30) : null;
+      const eyeFocusPatch = EYE_FOCUS_ONLY ? buildEyeFocusPatchMask(uvPts, 44) : null;
       const eyeFocusMask = eyeFocusPatch?.mask || null;
       for (let py = yStart; py < yEnd; py++) {
         const v = (py + 0.5) / TEX_SIZE;
