@@ -1321,18 +1321,15 @@
           try { state.faceSkinSegmenter.segment(state.photoCanvas, resolve); }
           catch (err) { reject(err); }
         });
-        const mask = result?.confidenceMasks?.[3] || result?.categoryMask;
-        if (!mask) throw new Error('分割模型未返回 face-skin mask');
+        const confidenceMask = result?.confidenceMasks?.[3];
+        const useConfidence = !!confidenceMask && typeof confidenceMask.getAsFloat32Array === 'function';
+        const mask = useConfidence ? confidenceMask : result?.categoryMask;
+        if (!mask) throw new Error('分割模型未返回可读取的 face-skin mask');
         const mw = mask.width, mh = mask.height;
         if (!mw || !mh) throw new Error('分割蒙版尺寸无效');
-        let source = null;
-        let isConfidence = false;
-        if (result?.confidenceMasks?.[3] && typeof result.confidenceMasks[3].getAsFloat32Array === 'function') {
-          source = result.confidenceMasks[3].getAsFloat32Array();
-          isConfidence = true;
-        } else if (typeof mask.getAsUint8Array === 'function') {
-          source = mask.getAsUint8Array();
-        }
+        const isConfidence = useConfidence;
+        const source = isConfidence ? confidenceMask.getAsFloat32Array() :
+          (typeof mask.getAsUint8Array === 'function' ? mask.getAsUint8Array() : null);
         if (!source || source.length < mw * mh) throw new Error('分割蒙版数据不可用');
 
         const out = new Float32Array(state.photoW * state.photoH);
