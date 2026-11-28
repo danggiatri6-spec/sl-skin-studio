@@ -2182,7 +2182,11 @@
       const eyeMetricEl=document.getElementById('controlPointPixelMetrics');
       if(eyeMetricEl){
         const errText=state.eyeAnchorMetrics.maxErrorPx===null?'未锁定':state.eyeAnchorMetrics.maxErrorPx.toFixed(3)+' px';
-        eyeMetricEl.insertAdjacentHTML('beforeend','<div class="text-emerald-300 pt-1">双眼 UV 锚点：'+state.eyeAnchorMetrics.count+'/12 · 最大误差 '+errText+' · 折叠安全系数 '+acceptedWarpBlend.toFixed(3)+'</div>');
+        const anchorOk=!!state.eyeAnchorMetrics.constraintsSatisfied;
+        const foldOk=!!state.eyeAnchorMetrics.foldFree;
+        const statusClass=anchorOk&&foldOk?'text-emerald-300':(!anchorOk?'text-rose-300':'text-amber-300');
+        const statusText=anchorOk&&foldOk?'硬约束通过':(!anchorOk?'硬约束未满足':'眼点通过但网格有折叠');
+        eyeMetricEl.insertAdjacentHTML('beforeend','<div class="'+statusClass+' pt-1">双眼 UV 锚点：'+state.eyeAnchorMetrics.count+'/12 · 最大误差 '+errText+' · '+statusText+' · 折叠安全系数 '+acceptedWarpBlend.toFixed(3)+'</div>');
       }
 
       state.gridX = gx;
