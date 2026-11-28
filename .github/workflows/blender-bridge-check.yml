@@ -29,6 +29,19 @@ jobs:
           python-version: "3.x"
       - name: Check browser module syntax
         run: node --check public/js/blender-geometry.js
+      - name: Check inline browser module syntax
+        run: |
+          python - <<'PY'
+          import pathlib, re
+          html = pathlib.Path('index.html').read_text(encoding='utf-8')
+          scripts = re.findall(r'<script\\b(?=[^>]*\\btype=[\"\\']module[\"\\'])[^>]*>(.*?)</script>', html, re.I | re.S)
+          if not scripts:
+              raise SystemExit('No inline module script found in index.html')
+          for i, script in enumerate(scripts):
+              pathlib.Path(f'/tmp/sl-skin-inline-{i}.mjs').write_text(script, encoding='utf-8')
+          print(f'Extracted {len(scripts)} inline module script(s)')
+          PY
+          for f in /tmp/sl-skin-inline-*.mjs; do node --check "$f"; done
       - name: Check Blender script Python syntax
         run: python -m py_compile tools/blender/process_sl_geometry.py
       - name: Verify web bridge hooks
