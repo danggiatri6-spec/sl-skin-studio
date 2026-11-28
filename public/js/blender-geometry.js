@@ -60,10 +60,17 @@ export function makeBlenderInput(mesh, source = 'Second Life avatar_head.llm') {
   const uv = mesh.geometry.attributes.uv;
   const index = mesh.geometry.index;
   if (!pos || !uv || !index) throw new Error('当前原生头模缺少 position / uv / triangle index');
+  mesh.updateMatrix();
   const vertices = [];
   const uvs = [];
   for (let i = 0; i < pos.count; i++) {
-    vertices.push([pos.getX(i), pos.getY(i), pos.getZ(i)]);
+    const v = { x: pos.getX(i), y: pos.getY(i), z: pos.getZ(i) };
+    const e = mesh.matrix.elements;
+    vertices.push([
+      e[0] * v.x + e[4] * v.y + e[8] * v.z + e[12],
+      e[1] * v.x + e[5] * v.y + e[9] * v.z + e[13],
+      e[2] * v.x + e[6] * v.y + e[10] * v.z + e[14]
+    ]);
     uvs.push([uv.getX(i), uv.getY(i)]);
   }
   const triangles = [];
