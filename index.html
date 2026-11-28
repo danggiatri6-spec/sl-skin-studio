@@ -886,14 +886,13 @@
       }
     }
 
-    // 判断是否为 Head 样板保护区（口腔/舌头/牙齿 & 右上睫毛）
+    // 仅保护右上角睫毛；取消口腔/舌头/牙齿矩形保护，避免底图出现矩形色差
     function isHeadProtectedPixel(x, y) {
       if (x >= 892 && y <= 88) return true; // 右上角睫毛
-      if (x >= 410 && x <= 614 && y >= 752) return true; // 口腔/舌头/牙齿
       return false;
     }
 
-    // CIELAB 肤色同步样板（保护口腔/牙齿/睫毛不被染色）
+    // CIELAB 肤色同步样板（仅保护睫毛，口腔区域按正常纹理参与处理）
     function syncTemplateCanvasToSkin(srcCanvas, targetRgb, isHead) {
       const out = makeCanvas(TEX_SIZE, TEX_SIZE);
       const ctx = out.getContext('2d');
