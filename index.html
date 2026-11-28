@@ -4164,6 +4164,14 @@
       state.photoControlPts = null;
       state.photoLandmarksSource = 'none';
 
+      // 照片导入后必须显示 Head 的最终融合结果，不能沿用用户此前选中的“底图/其他槽位”视图。
+      state.activeSlot = 'head';
+      state.activeTextureView = 'final';
+      const slotSelect = document.getElementById('slotSelect');
+      if (slotSelect) slotSelect.value = 'head';
+      const viewSelect = document.getElementById('textureViewSelect');
+      if (viewSelect) viewSelect.value = 'final';
+
       const meta = document.getElementById('photoMetaText');
       if (meta) meta.textContent = `${fileName} (${w}×${h})`;
       renderPhotoSpaceCanvas();
@@ -4188,7 +4196,7 @@
       }
       try {
         bakeAllTextures();
-        setStatus('照片导入成功；' + (state.photoLandmarksSource === 'mediapipe' ? 'MediaPipe 五官关键点已就绪' : '已载入照片，使用备用几何关键点，可继续校准'));
+        setStatus('照片 UV 烘焙完成；' + (state.photoLandmarksSource === 'mediapipe' ? 'MediaPipe 五官关键点已就绪' : '使用备用几何关键点，可继续校准'));
       } catch (err) {
         console.error('照片已载入，但 UV 贴图计算失败:', err);
         renderPhotoSpaceCanvas();
