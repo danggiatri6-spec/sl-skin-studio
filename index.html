@@ -3831,7 +3831,12 @@
           '',
           'UV landmark coordinates (normalized 0..1):',
           JSON.stringify(points, null, 2),
-          'Use 10_control_point_pixel_distances_1024.json as quantitative alignment guidance. Each key distance reports source-photo pixels, source normalized to a 1024x1024 reference canvas, target UV pixels and target/source scale ratio. The full pairwise table is a geometric constraint reference; do not move landmark centers or alter feature proportions to make texture look more attractive.'
+          'QUANTITATIVE GEOMETRY CONSTRAINTS — mandatory: the JSON block below is generated from the current detected/edited landmarks and effective UV control points. Treat photo coordinates and UV coordinates as fixed anchors. Do not translate, rotate, scale, warp, redraw or beautify any facial feature. Keep the relative spacing and widths of eye corners, nose wings, mouth corners and face outline unchanged. Repaint texture color/detail only; no geometric resampling around eyes/nose/mouth. The 05 protection guide is a no-edit region; the app also restores these pixels after import.',
+          'Distance interpretation: sourcePhotoPx is measured in original photo pixels; source1024Px uses aspect-preserving contain-fit coordinates; targetUv1024Px is UV pixel distance. scaleRatio is a raw photo-to-UV scale and is NOT a target value of 1. relativeScale is normalized by the median scale of all control-point pairs and is diagnostic only, NOT a permission to change proportions. worstPairs identify pairs requiring human review, not AI correction. Never infer millimetres or 3D anatomy from these 2D values.',
+          'If any instruction conflicts, preserve the supplied UV landmark coordinates, current final texture geometry and feature protection guide. Do not invent missing landmarks. Return the same 1024x1024 UV canvas without shifting islands or changing alpha.',
+          '',
+          'EMBEDDED CONTROL-POINT DISTANCE CONSTRAINT DATA (same data also exported as 10_control_point_pixel_distances_1024.json):',
+          JSON.stringify(controlMetrics, null, 2),
         ].join('\n');
         const blob = new Blob([prompt], {type:'text/plain;charset=utf-8'});
         const url = URL.createObjectURL(blob);
