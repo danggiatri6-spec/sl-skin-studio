@@ -1,0 +1,38 @@
+name: Blender bridge validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "public/js/blender-geometry.js"
+      - "tools/blender/**"
+      - ".github/workflows/blender-bridge-check.yml"
+  pull_request:
+    paths:
+      - "index.html"
+      - "public/js/blender-geometry.js"
+      - "tools/blender/**"
+      - ".github/workflows/blender-bridge-check.yml"
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Check browser module syntax
+        run: node --check public/js/blender-geometry.js
+      - name: Check Blender script Python syntax
+        run: python -m py_compile tools/blender/process_sl_geometry.py
+      - name: Verify web bridge hooks
+        run: |
+          grep -q "exportBlenderInputBtn" index.html
+          grep -q "blenderResultInput" index.html
+          grep -q "validateBlenderGeometry" index.html
