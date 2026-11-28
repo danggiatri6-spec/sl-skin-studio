@@ -51,3 +51,14 @@ assert.ok(patch.maxAnchorErrorPx<1e-8,'grid patch must keep both landmark constr
 assert.equal(patch.anchorResults.length,2);
 assert.ok(patch.foldFree,'moderate edit must remain fold-free');
 assert.ok(patch.patch.width<gridCols+1&&patch.patch.height<gridRows+1,'only a local patch should be solved');
+for(const anchor of [{u:.31,v:.34,x:75,y:69},{u:.69,v:.66,x:166,y:133}]){
+  const du=(uvMaxU-uvMinU)/gridCols,dv=(uvMaxV-uvMinV)/gridRows;
+  const fc=(anchor.u-uvMinU)/du,fr=(anchor.v-uvMinV)/dv;
+  const col=Math.floor(fc),row=Math.floor(fr),tx=fc-col,ty=fr-row;
+  const ids=[row*(gridCols+1)+col,row*(gridCols+1)+col+1,(row+1)*(gridCols+1)+col,(row+1)*(gridCols+1)+col+1];
+  const w=[(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty];
+  const x=ids.reduce((sum,id,k)=>sum+patch.gridX[id]*w[k],0);
+  const y=ids.reduce((sum,id,k)=>sum+patch.gridY[id]*w[k],0);
+  assert.ok(Math.hypot(x-anchor.x,y-anchor.y)<0.05,'the exported Float32 grid must still hit the anchor in the app sampler');
+}
+
