@@ -4870,17 +4870,40 @@
         const photoBlob = canvas => new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
         const points = getEffectiveUvPts();
         const controlMetrics = calculateControlPointPixelMetrics();
+        // AI 几何锁：把当前源照片控制点与固定 SL UV 目标点逐一配对导出。
+        // 坐标均使用归一化值，避免 AI 只看到抽象的目标 UV 点而忽略源照片中的真实五官位置。
+        const landmarkCorrespondence = {
+          schema: 'sl-skin-studio-hard-landmark-lock-v1',
+          rule: 'Every listed source point and its paired target UV point is immutable. No facial-feature translation, scaling, rotation, reshaping, redetection or reinterpretation is allowed.',
+          sourcePhoto: { width: state.photoW, height: state.photoH, coordinateSystem: 'origin top-left; x and y normalized to 0..1' },
+          targetTexture: { width: TEX_SIZE, height: TEX_SIZE, coordinateSystem: 'origin top-left; u and v normalized to 0..1' },
+          points: CONTROL_POINTS_SPEC.filter(s => state.photoControlPts?.[s.id] && points[s.id]).map(s => {
+            const src = state.photoControlPts[s.id], dst = points[s.id];
+            return {
+              id: s.id, label: s.label, group: s.group,
+              source: { x: +(src.x / state.photoW).toFixed(6), y: +(src.y / state.photoH).toFixed(6) },
+              targetUV: { u: +dst.u.toFixed(6), v: +dst.v.toFixed(6) }
+            };
+          }),
+          lockedFeatureDimensions: controlMetrics?.keyDistances || [],
+          eyeLock: {
+            left: ['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB'],
+            right: ['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO','eyeRB'],
+            instruction: 'Preserve each six-point eye contour exactly at its listed source coordinates and map it to its paired target UV coordinates. Do not enlarge the eye opening, move either canthus, alter eyelid curvature, change eye spacing, or invent sclera/iris/eyeball pixels.'
+          }
+        };
         const prompt = [
           'SL SKIN STUDIO — FRONT PHOTO TO CLASSIC AVATAR UV SKIN',
           '',
           'INPUT: Use the accompanying face photo as the only identity, facial-feature and skin-color reference.',
           '',
-          'MANDATORY FRONTAL ALIGNMENT BEFORE UV UNWRAPPING:',
-          '- First correct mild camera/pose misalignment so the face is genuinely centered and front-facing, then unwrap it. Correct small head roll (tilted pupil line), mild yaw (one side appearing closer/larger), and mild pitch (face looking slightly up or down).',
-          '- Align the pupil centers to a level horizontal reference; align the nose bridge, nose tip, philtrum and chin center to one coherent vertical facial midline. Center that midline in the frontal face area before UV placement.',
-          '- Correct perspective imbalance only as much as needed for a natural straight-on view. Keep the original interocular distance, eye size, nose width, mouth width, face length and jaw proportions.',
-          '- Preserve genuine left-right anatomical asymmetry. Do NOT mirror one half, force perfect symmetry, reshape features, or invent hidden anatomy. If a side is partly occluded, extend it conservatively from visible evidence rather than hallucinating details.',
-          '- This is geometric pose/alignment correction, NOT beautification or facial slimming. Do not crop away facial regions or stretch the face non-uniformly.',
+          'HARD GEOMETRY LOCK — CURRENT CONTROL POINTS ARE AUTHORITATIVE:',
+          '- Do NOT perform frontal pose correction, face alignment, perspective correction, facial re-centering, rotation, scaling, warping or any other geometric transformation. The current detected and user-adjusted source-photo control points are already the final geometry.',
+          '- Every source landmark coordinate in LANDMARK CORRESPONDENCE is immutable. Its paired target UV coordinate is also immutable. Map each source landmark to its paired target coordinate exactly; do not redetect, reinterpret, shift, resize or smooth the landmarks.',
+          '- The six left-eye and six right-eye landmarks define the exact eye contours. Their positions, eye width, eye height, canthus positions, eyelid arc, eye spacing and left-right differences are locked. Never enlarge the eye opening or draw beyond the defined eye contour.',
+          '- All other facial landmarks are equally locked: brow, nose bridge, nose tip, nostrils, mouth, lips, philtrum, chin and face boundary. Preserve their measured distances and relative proportions.',
+          '- Preserve genuine left-right anatomical asymmetry. Do NOT mirror one half, force perfect symmetry, reshape features, or invent hidden anatomy.',
+          '- This is texture cleanup only, NOT geometry editing or beautification. If any instruction conflicts with the landmark coordinates, the coordinates always win.',
           '',
           'TASK — SIMPLE TEXTURE CLEANUP AND UNWRAPPING ONLY:',
           'Convert the frontal face reference into a flat, continuous 1024 × 1024 classic Second Life / OpenSim system-avatar HEAD skin UV texture. Unwrap the visible facial skin onto the supplied classic head UV landmark layout. This is a texture atlas, never a portrait, 3D render, face cutout or silhouette.',
@@ -4905,6 +4928,10 @@
           '- Treat the image as an unwrapped skin surface, not a front-facing portrait pasted onto a square. No visible face outline, hairline, hair, ears, clothing, photographic background, border, labels, grid, watermark or mockup.',
           '- Fill intended skin regions with continuous skin color and texture. Do not paint outside the skin UV island or into unrelated UV regions.',
           '- Keep the image crisp and naturally detailed. Avoid hard shadows and sharp tonal boundaries, but retain subtle natural facial form transitions.',
+          '',
+          'LANDMARK CORRESPONDENCE — HARD, IMMUTABLE SOURCE-TO-TARGET PAIRS:',
+          'The following JSON is the geometry authority. Do not change any listed coordinate or any distance implied by these point pairs.',
+          JSON.stringify(landmarkCorrespondence, null, 2),
           '',
           'UV LANDMARKS — normalized coordinates (0..1; target UV image axes):',
           JSON.stringify(points, null, 2),
