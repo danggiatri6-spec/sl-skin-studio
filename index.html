@@ -696,6 +696,8 @@
       blendDifferenceTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
       // AI 结果先作为候选层导入；受限合成层独立保存，不覆盖传统烘焙结果
       aiCandidateTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
+      // Untouched AI output retained for truthful pre-mask auditing.
+      aiRawCandidateTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
       aiConstraintDiagnosticTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
       aiConstraintMetrics: null,
       aiFinalTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
@@ -2638,6 +2640,7 @@
         state.headNormalTexture.getContext('2d').putImageData(neutral,0,0);state.headSpecularTexture.getContext('2d').putImageData(specClear,0,0);
         state.blendDifferenceTexture.getContext('2d').clearRect(0, 0, TEX_SIZE, TEX_SIZE);
         state.aiCandidateTexture.getContext('2d').clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+         state.aiRawCandidateTexture.getContext('2d').clearRect(0, 0, TEX_SIZE, TEX_SIZE);
         state.aiFinalTexture.getContext('2d').clearRect(0, 0, TEX_SIZE, TEX_SIZE);
         state.hasAiCandidate = false;
         state.hasAiFinal = false;
@@ -2653,6 +2656,7 @@
       state.hasAiCandidate = false;
       state.hasAiFinal = false;
       state.aiCandidateTexture.getContext('2d').clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+         state.aiRawCandidateTexture.getContext('2d').clearRect(0, 0, TEX_SIZE, TEX_SIZE);
       state.aiFinalTexture.getContext('2d').clearRect(0, 0, TEX_SIZE, TEX_SIZE);
       const applyAiBtn = document.getElementById('applyAiTextureBtn');
       if (applyAiBtn) { applyAiBtn.disabled = true; applyAiBtn.className = 'px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-500 cursor-not-allowed'; }
@@ -5010,7 +5014,8 @@
       function auditAiCandidateConstraints() {
         if (!state.hasAiCandidate || !state.photoPixels) return null;
         const base=state.finalTextures.head.getContext('2d').getImageData(0,0,TEX_SIZE,TEX_SIZE).data;
-        const cand=state.aiCandidateTexture.getContext('2d').getImageData(0,0,TEX_SIZE,TEX_SIZE).data;
+        // Audit untouched AI pixels before any protection mask can hide violations.
+         const cand=state.aiRawCandidateTexture.getContext('2d').getImageData(0,0,TEX_SIZE,TEX_SIZE).data;
         const mask=state.independentUvMaskData,pts=getEffectiveUvPts();
         const guards=CONTROL_POINTS_SPEC.map(spec=>{const p=pts[spec.id];const r=spec.group==='eye'?25:spec.group==='nose'?27:spec.group==='mouth'?25:spec.group==='brow'?19:22;return{x:p.u*TEX_SIZE,y:p.v*TEX_SIZE,r2:r*r};});
         const canvas=state.aiConstraintDiagnosticTexture,ctx=canvas.getContext('2d'),img=ctx.createImageData(TEX_SIZE,TEX_SIZE),d=img.data;
@@ -5081,9 +5086,12 @@
             aiInput.value = '';
             return;
           }
+          const rawCx = state.aiRawCandidateTexture.getContext('2d');
+          rawCx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+          rawCx.drawImage(img, 0, 0);
           const cx = state.aiCandidateTexture.getContext('2d');
           cx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
-          cx.drawImage(img, 0, 0);
+          cx.drawImage(state.aiRawCandidateTexture, 0, 0);
           // 导入预览即执行眼区约束：眼裂外的 AI 眼球/眼白/虹膜全部回退到底图，
           // 眼裂内部再由 UV 曲线统一填黑，避免候选图先天把眼睛画大。
           const candidatePixels=cx.getImageData(0,0,TEX_SIZE,TEX_SIZE);
