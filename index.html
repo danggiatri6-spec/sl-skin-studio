@@ -3995,6 +3995,20 @@
         out.drawImage(canvas, 0, 0, preview.width, preview.height);
         preview.classList.remove('hidden');
         if (status) status.textContent = '已自动读取官方头模 UV';
+        const uvById = getEffectiveUvPts();
+        const eyePointGroups = {
+          left: ['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB'],
+          right: ['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO','eyeRB']
+        };
+        const eyePointBounds = Object.entries(eyePointGroups).map(([side,ids])=>{
+          const pts=ids.map(id=>uvById[id]).filter(Boolean);
+          if(!pts.length)return {side,missing:true};
+          const us=pts.map(p=>p.u),vs=pts.map(p=>p.v);
+          return {side,minU:Math.min(...us),maxU:Math.max(...us),minV:Math.min(...vs),maxV:Math.max(...vs)};
+        });
+        const fmtBounds=b=>b.missing?b.side+'眼控制点缺失':
+          b.side+'眼控制点范围 U '+b.minU.toFixed(3)+'–'+b.maxU.toFixed(3)+
+          ', V '+b.minV.toFixed(3)+'–'+b.maxV.toFixed(3);
         const eyeLoops = loops.filter(loop=>loop.candidateRegion!=='other');
         const loopSummary = eyeLoops.length ? eyeLoops.map(loop =>
           (loop.candidateRegion==='left-eye-proximity'?'左眼候选':'右眼候选') +
@@ -4006,8 +4020,9 @@
           data.mesh.vertices.length.toLocaleString() + ' 顶点 · ' +
           data.mesh.triangles.length.toLocaleString() + ' 三角面 · 焊接后提取 ' +
           loops.length + ' 条边界环（' + boundaryEdgeCount.toLocaleString() + ' 条边）。' +
-          '绿色为眼部区域候选边界，橙色为其他边界；粉色点仍是当前手工控制点。' + loopSummary +
-          '。候选边界必须人工核对后才能作为眼睑锚点，当前不会自动移动控制点。';
+          '绿色为眼部区域候选边界，橙色为其他边界；粉色点仍是当前手工控制点。' +
+          eyePointBounds.map(fmtBounds).join('；')+'；'+loopSummary+
+          '。控制点范围与候选边界范围可直接比较；候选边界必须人工核对后才能作为眼睑锚点，当前不会自动移动控制点。';
       } catch (err) {
         console.error('Native head UV diagnostic failed:', err);
         if (status) status.textContent = '官方 UV 读取失败';
