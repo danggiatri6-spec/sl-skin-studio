@@ -1322,8 +1322,8 @@
       return lms;
     }
 
-    // 使用 MediaPipe SelfieMulticlass 的 face-skin 类别生成独立皮肤蒙版。
-    // 类别定义：0 background / 1 hair / 2 body-skin / 3 face-skin / 4 clothes / 5 others。
+    // Face-skin 语义蒙版：同时比较 face / hair / background / clothes 等类别，
+    // 防止只取 face confidence 时把发际线、头发边缘和背景误当成皮肤。
     async function buildPhotoSemanticFaceMask() {
       state.photoSemanticFaceMaskData = null;
       state.photoSemanticMaskInfo = null;
@@ -1333,17 +1333,27 @@
           try { state.faceSkinSegmenter.segment(state.photoCanvas, resolve); }
           catch (err) { reject(err); }
         });
-        const confidenceMask = result?.confidenceMasks?.[3];
-        const useConfidence = !!confidenceMask && typeof confidenceMask.getAsFloat32Array === 'function';
-        const mask = useConfidence ? confidenceMask : result?.categoryMask;
-        if (!mask) throw new Error('分割模型未返回可读取的 face-skin mask');
-        const mw = mask.width, mh = mask.height;
+        const masks = result?.confidenceMasks;
+        const useConfidence = Array.isArray(masks) && !!masks[3] &&
+          masks[3].width && masks[3].height &&
+          typeof masks[3].getAsFloat32Array === 'function';
+        const categoryMask = result?.categoryMask;
+        const refMask = useConfidence ? masks[3] : categoryMask;
+        if (!refMask) throw new Error('分割模型未返回可读取的 face-skin mask');
+        const mw = refMask.width, mh = refMask.height;
         if (!mw || !mh) throw new Error('分割蒙版尺寸无效');
-        const isConfidence = useConfidence;
-        const source = isConfidence ? confidenceMask.getAsFloat32Array() :
-          (typeof mask.getAsUint8Array === 'function' ? mask.getAsUint8Array() : null);
-        if (!source || source.length < mw * mh) throw new Error('分割蒙版数据不可用');
 
+        const face = useConfidence ? masks[3].getAsFloat32Array() :
+          (typeof categoryMask?.getAsUint8Array === 'function' ? categoryMask.getAsUint8Array() : null);
+        if (!face || face.length < mw * mh) throw new Error('face-skin 蒙版数据不可用');
+        const competitors = useConfidence
+          ? [0, 1, 2, 4, 5].filter(i => masks[i] && typeof masks[i].getAsFloat32Array === 'function')
+              .map(i => masks[i].getAsFloat32Array())
+          : [];
+        const smoothstep = (a, b, v) => {
+          const t = clamp((v - a) / Math.max(1e-6, b - a), 0, 1);
+          return t * t * (3 - 2 * t);
+        };
         const out = new Float32Array(state.photoW * state.photoH);
         const sw = state.photoW, sh = state.photoH;
         for (let y = 0; y < sh; y++) {
@@ -1356,17 +1366,31 @@
             const fx = clamp(sx - Math.floor(sx), 0, 1);
             const i00 = y0 * mw + x0, i10 = y0 * mw + x1;
             const i01 = y1 * mw + x0, i11 = y1 * mw + x1;
-            const v00 = isConfidence ? source[i00] : (source[i00] === 3 ? 1 : 0);
-            const v10 = isConfidence ? source[i10] : (source[i10] === 3 ? 1 : 0);
-            const v01 = isConfidence ? source[i01] : (source[i01] === 3 ? 1 : 0);
-            const v11 = isConfidence ? source[i11] : (source[i11] === 3 ? 1 : 0);
-            const top = v00 * (1 - fx) + v10 * fx;
-            const bottom = v01 * (1 - fx) + v11 * fx;
-            out[y * sw + x] = clamp(top * (1 - fy) + bottom * fy, 0, 1);
+            const sample = src => {
+              const top = src[i00] * (1 - fx) + src[i10] * fx;
+              const bottom = src[i01] * (1 - fx) + src[i11] * fx;
+              return top * (1 - fy) + bottom * fy;
+            };
+            let faceScore;
+            if (useConfidence) {
+              faceScore = sample(face);
+              let rival = 0;
+              for (const src of competitors) rival = Math.max(rival, sample(src));
+              // Require face-skin to win over hair/background/clothing, not merely have a nonzero score.
+              const margin = faceScore - rival * 0.82;
+              out[y * sw + x] = smoothstep(0.16, 0.42, faceScore) *
+                smoothstep(0.015, 0.18, margin);
+            } else {
+              const v = sample(face);
+              out[y * sw + x] = (v === 3) ? 1 : 0;
+            }
           }
         }
         state.photoSemanticFaceMaskData = out;
-        state.photoSemanticMaskInfo = { width: mw, height: mh, source: isConfidence ? 'confidence-face-skin' : 'category-face-skin' };
+        state.photoSemanticMaskInfo = {
+          width: mw, height: mh,
+          source: useConfidence ? 'face-vs-hair-background-confidence' : 'category-face-skin'
+        };
         return true;
       } catch (err) {
         console.warn('人脸皮肤语义分割失败:', err);
