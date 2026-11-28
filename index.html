@@ -1272,12 +1272,34 @@
 
     // 从 MediaPipe 468 点中提取 24 个原照控制点。
     // 鼻尖使用 pronasale=4（1 是鼻小柱/鼻底，不是鼻尖）；鼻翼宽度使用标准外侧鼻翼点 98/327。
+    // 对鼻翼和嘴角施加轻量双侧平衡：只消除明显的检测噪声/局部错位，保留真人细微不对称。
     function extractPhotoControlPoints(lms, pw, ph) {
       const pts = {};
       for (const spec of CONTROL_POINTS_SPEC) {
         const p = lms[spec.idx] || lms[4];
         pts[spec.id] = { x: p.x * pw, y: p.y * ph };
       }
+
+      const midX = pts.noseBridge.x;
+      const balancePair = (leftId, rightId, strength) => {
+        const left = pts[leftId], right = pts[rightId];
+        if (!left || !right) return;
+        const leftRadius = Math.max(0, midX - left.x);
+        const rightRadius = Math.max(0, right.x - midX);
+        const balancedRadius = (leftRadius + rightRadius) * 0.5;
+        const avgY = (left.y + right.y) * 0.5;
+        left.x += (midX - balancedRadius - left.x) * strength;
+        right.x += (midX + balancedRadius - right.x) * strength;
+        left.y += (avgY - left.y) * strength;
+        right.y += (avgY - right.y) * strength;
+      };
+
+      // 鼻翼保守校正 22%，嘴角校正 28%；不做完全镜像。
+      balancePair('noseL', 'noseR', 0.22);
+      balancePair('mouthL', 'mouthR', 0.28);
+
+      // 鼻尖轴线与鼻根轻度对齐，避免单点检测偏差造成整只鼻子歪斜。
+      pts.noseTip.x += (midX - pts.noseTip.x) * 0.16;
       return pts;
     }
 
