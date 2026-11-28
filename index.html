@@ -1447,11 +1447,18 @@
       }
       state.photoLandmarks = lms;
       state.photoLandmarksSource = (badge.textContent.includes('MediaPipe')) ? 'mediapipe' : 'fallback';
-      await buildPhotoSemanticFaceMask();
+      // 关键控制点必须先于可选语义分割建立。分割模型加载失败/抛错不能中断 UV 烘焙。
+      state.photoControlPts = extractPhotoControlPoints(lms, state.photoW, state.photoH);
+      try {
+        await buildPhotoSemanticFaceMask();
+      } catch (err) {
+        state.photoSemanticFaceMaskData = null;
+        state.photoSemanticMaskInfo = null;
+        console.warn('语义分割不可用，继续使用几何脸部蒙版:', err);
+      }
       state.generatedShapeParams=null;
       const shapeDownload=document.getElementById('downloadShapeBtn');if(shapeDownload)shapeDownload.disabled=true;
       state.photoAnalysisCanvases = {};
-      state.photoControlPts = extractPhotoControlPoints(lms, state.photoW, state.photoH);
       renderFaceGeometryMetrics();
       renderControlPointPixelMetrics();
       renderFacialDepthClues();
@@ -4230,8 +4237,16 @@
       if (!state.photoLandmarks) {
         state.photoLandmarks = buildFallbackPhotoLandmarks(w, h);
         state.photoLandmarksSource = 'fallback';
+      }
+      // 无论检测/语义分割在哪一步失败，进入求解器前都必须保证控制点对象完整。
+      if (!state.photoControlPts) {
         state.photoControlPts = extractPhotoControlPoints(state.photoLandmarks, w, h);
       }
+      const missingControl = CONTROL_POINTS_SPEC.find(spec => {
+        const p = state.photoControlPts?.[spec.id];
+        return !p || !Number.isFinite(p.x) || !Number.isFinite(p.y);
+      });
+      if (missingControl) throw new Error('照片控制点缺失或无效：' + missingControl.id);
       try { buildPhotoFaceOvalMask(); }
       catch (err) { console.warn('脸部蒙版生成失败；照片本身仍可用:', err); }
       try { ensurePhotoFaceMaskFallback(); }
