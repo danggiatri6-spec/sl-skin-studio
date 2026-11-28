@@ -46,6 +46,10 @@ jobs:
         run: |
           node --check public/js/llm-parser.js
           node public/js/tests/llm-parser.test.mjs
+      - name: Check image loader syntax and TGA fixtures
+        run: |
+          node --check public/js/image-loader.js
+          node public/js/tests/image-loader.test.mjs
       - name: Check Blender script Python syntax
         run: python -m py_compile tools/blender/process_sl_geometry.py
       - name: Verify web bridge hooks
