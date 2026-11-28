@@ -1,0 +1,127 @@
+// Hard-constrained 2D ARAP deformation for image/UV correspondence meshes.
+// Control vertices are inserted into the source triangulation, then fixed exactly
+// during every global solve. No post-hoc Gaussian/TPS anchor correction is used.
+
+const EPS = 1e-10;
+const cross = (a,b,c) => (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+
+function barycentric(p,a,b,c){
+  const den=cross(a,b,c);
+  if(Math.abs(den)<EPS)return null;
+  const w0=cross(p,b,c)/den,w1=cross(a,p,c)/den,w2=1-w0-w1;
+  return [w0,w1,w2];
+}
+function mix3(a,b,c,w){return [a[0]*w[0]+b[0]*w[1]+c[0]*w[2],a[1]*w[0]+b[1]*w[1]+c[1]*w[2]];}
+
+// Insert points in the interior of existing triangles. Anchors on mesh edges are
+// rejected explicitly rather than silently producing a non-manifold mesh.
+export function insertControlVertices({source,target,triangles,anchors,tolerance=1e-8}){
+  if(!Array.isArray(source)||source.length<3||!Array.isArray(target)||target.length!==source.length)throw new TypeError('source/target vertex arrays are invalid');
+  const s=source.map(p=>[+p[0],+p[1]]),t=target.map(p=>[+p[0],+p[1]]);
+  const tris=triangles.map(q=>q.slice());
+  const fixed=[];
+  for(const anchor of anchors){
+    if(!anchor||!Array.isArray(anchor.source)||!Array.isArray(anchor.target)||![...anchor.source,...anchor.target].every(Number.isFinite))throw new TypeError('invalid ARAP anchor');
+    const existing=s.findIndex(p=>Math.hypot(p[0]-anchor.source[0],p[1]-anchor.source[1])<tolerance);
+    if(existing>=0){fixed.push({index:existing,target:anchor.target.slice(),id:anchor.id});continue;}
+    let found=-1,weights=null;
+    for(let i=0;i<tris.length;i++){
+      const tri=tris[i],w=barycentric(anchor.source,s[tri[0]],s[tri[1]],s[tri[2]]);
+      if(w&&w.every(v=>v>=-tolerance&&v<=1+tolerance)){found=i;weights=w;break;}
+    }
+    if(found<0)throw new Error('ARAP anchor is outside the source mesh: '+(anchor.id||'unnamed'));
+    if(weights.some(v=>Math.abs(v)<tolerance))throw new Error('ARAP anchor lies on a triangle edge; refine/split the source mesh edge first: '+(anchor.id||'unnamed'));
+    const tri=tris[found],newIndex=s.length;
+    s.push(anchor.source.slice());t.push(mix3(t[tri[0]],t[tri[1]],t[tri[2]],weights));
+    tris.splice(found,1,[tri[0],tri[1],newIndex],[tri[1],tri[2],newIndex],[tri[2],tri[0],newIndex]);
+    fixed.push({index:newIndex,target:anchor.target.slice(),id:anchor.id});
+  }
+  return {source:s,target:t,triangles:tris,anchors:fixed};
+}
+
+function buildEdges(triangles){
+  const map=new Map();
+  for(const tri of triangles){
+    if(!Array.isArray(tri)||tri.length!==3||tri.some(i=>!Number.isInteger(i)))throw new TypeError('triangles must contain vertex-index triples');
+    for(let k=0;k<3;k++){const a=tri[k],b=tri[(k+1)%3],i=Math.min(a,b),j=Math.max(a,b),key=i+':'+j;if(!map.has(key))map.set(key,[i,j]);}
+  }
+  return [...map.values()];
+}
+function rotate(v,c,s){return [c*v[0]-s*v[1],s*v[0]+c*v[1]];}
+function solveCg(diag,adj,rhs,fixedMask,maxIterations=1200,tolerance=1e-10){
+  const n=rhs.length,x=new Float64Array(n),r=new Float64Array(n),p=new Float64Array(n),ap=new Float64Array(n);
+  const apply=(v,out)=>{
+    for(let i=0;i<n;i++){
+      if(fixedMask[i]){out[i]=v[i];continue;}
+      let z=diag[i]*v[i];
+      for(const [j,w] of adj[i])if(!fixedMask[j])z-=w*v[j];
+      out[i]=z;
+    }
+  };
+  for(let i=0;i<n;i++)if(!fixedMask[i])r[i]=p[i]=rhs[i];
+  let rr=0;for(let i=0;i<n;i++)rr+=r[i]*r[i];
+  const initial=Math.sqrt(rr)||1;
+  for(let it=0;it<maxIterations&&Math.sqrt(rr)>tolerance*initial;it++){
+    apply(p,ap);let den=0;for(let i=0;i<n;i++)den+=p[i]*ap[i];
+    if(!(den>1e-24))break;
+    const alpha=rr/den;for(let i=0;i<n;i++){x[i]+=alpha*p[i];r[i]-=alpha*ap[i];}
+    let next=0;for(let i=0;i<n;i++)next+=r[i]*r[i];
+    const beta=next/rr;for(let i=0;i<n;i++)p[i]=r[i]+beta*p[i];rr=next;
+  }
+  return x;
+}
+
+export function solveHardConstrainedArap({vertices,triangles,anchors,iterations=12,tolerancePx=0.02}){
+  if(!Array.isArray(vertices)||vertices.length<3)throw new TypeError('ARAP requires at least three vertices');
+  const n=vertices.length,edges=buildEdges(triangles),q=vertices.map(p=>[+p[0],+p[1]]);
+  if(q.some(p=>!p.every(Number.isFinite)))throw new TypeError('non-finite ARAP vertex');
+  const fixedMask=new Uint8Array(n),fixedTargets=new Map();
+  for(const a of anchors||[]){
+    if(!Number.isInteger(a.index)||a.index<0||a.index>=n||!Array.isArray(a.target)||!a.target.every(Number.isFinite))throw new TypeError('invalid hard anchor index/target');
+    if(fixedTargets.has(a.index))throw new Error('duplicate hard anchor vertex '+a.index);
+    fixedMask[a.index]=1;fixedTargets.set(a.index,a.target.slice());q[a.index]=a.target.slice();
+  }
+  if(!fixedTargets.size)throw new Error('ARAP requires at least one hard anchor');
+  const adj=Array.from({length:n},()=>[]),diag=new Float64Array(n);
+  for(const [i,j] of edges){adj[i].push([j,1]);adj[j].push([i,1]);diag[i]++;diag[j]++;}
+  if(Array.from(diag).some(d=>d===0))throw new Error('isolated ARAP vertex');
+  const incident=Array.from({length:n},()=>[]);
+  for(const [i,j] of edges){incident[i].push(j);incident[j].push(i);}
+  const rotations=Array.from({length:n},()=>[1,0]);
+  const solveAxis=(axis)=>{
+    const rhs=new Float64Array(n);
+    for(const [i,j] of edges){
+      const [ci,si]=rotations[i],[cj,sj]=rotations[j];
+      const dx=vertices[i][0]-vertices[j][0],dy=vertices[i][1]-vertices[j][1];
+      const ri=rotate([dx,dy],ci,si),rj=rotate([dx,dy],cj,sj);
+      const desired=(ri[axis]+rj[axis])*0.5;
+      rhs[i]+=desired;rhs[j]-=desired;
+      if(fixedMask[i])rhs[j]+=q[i][axis];
+      if(fixedMask[j])rhs[i]+=q[j][axis];
+    }
+    const freeAdj=adj.map((list,i)=>fixedMask[i]?[]:list);
+    const sol=solveCg(diag,freeAdj,rhs,fixedMask);
+    for(const [i,p] of fixedTargets)sol[i]=p[axis];
+    return sol;
+  };
+  for(let iter=0;iter<iterations;iter++){
+    // Best-fit proper rotation for each vertex from its one-ring.
+    for(let i=0;i<n;i++){
+      let dot=0,cr=0;
+      for(const j of incident[i]){
+        const px=vertices[i][0]-vertices[j][0],py=vertices[i][1]-vertices[j][1];
+        const qx=q[i][0]-q[j][0],qy=q[i][1]-q[j][1];
+        dot+=px*qx+py*qy;cr+=px*qy-py*qx;
+      }
+      const a=Math.atan2(cr,dot);rotations[i]=[Math.cos(a),Math.sin(a)];
+    }
+    const x=solveAxis(0),y=solveAxis(1);
+    for(let i=0;i<n;i++)if(!fixedMask[i])q[i]=[x[i],y[i]];
+    for(const [i,p] of fixedTargets)q[i]=p.slice();
+  }
+  const residuals=[...fixedTargets].map(([index,target])=>({index,errorPx:Math.hypot(q[index][0]-target[0],q[index][1]-target[1])}));
+  const maxAnchorErrorPx=Math.max(0,...residuals.map(r=>r.errorPx));
+  const signedAreas=triangles.map(([a,b,c])=>cross(q[a],q[b],q[c])*0.5);
+  const flippedTriangles=signedAreas.map((area,i)=>({index:i,area})).filter(x=>x.area<=0);
+  return {vertices:q,iterations,residuals,maxAnchorErrorPx,flippedTriangles,foldFree:flippedTriangles.length===0&&maxAnchorErrorPx<=tolerancePx};
+}
