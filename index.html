@@ -2623,6 +2623,10 @@
         x: state.photoControlPts[s.id].x, y: state.photoControlPts[s.id].y,
         w: s.w
       }));
+      // Rigid comparison is a separate, unwarped reference layer. It still
+      // needs the global similarity fit; the constrained inverse grid above
+      // remains the sole source for the actual fused texture.
+      const sim = fitSimilarityUvToPhoto(simPairs);
       // 唯一映射来源是经过全部控制点硬约束的逆向网格。
       // 不在网格之后叠加第二套五官图块变换，避免把已对齐的控制点再次移开。
 
