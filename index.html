@@ -3706,9 +3706,25 @@
         const base = './public/models/secondlife-classic/';
         const files = ['avatar_head.llm', 'avatar_upper_body.llm', 'avatar_lower_body.llm'];
         const buffers = await Promise.all(files.map(async name => {
-          const response = await fetch(base + name, { cache: 'no-cache' });
-          if (!response.ok) throw new Error(name + ' 尚未部署（HTTP ' + response.status + '）');
-          return response.arrayBuffer();
+          // A stalled Pages/CDN request must never leave the viewer in
+          // "loading body" forever. Each official mesh gets its own timeout.
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 15000);
+          try {
+            const response = await fetch(base + name, {
+              cache: 'no-cache',
+              signal: controller.signal
+            });
+            if (!response.ok) throw new Error(name + ' 尚未部署（HTTP ' + response.status + '）');
+            return await response.arrayBuffer();
+          } catch (fetchErr) {
+            if (fetchErr?.name === 'AbortError') {
+              throw new Error(name + ' 下载超时（15 秒）。身体预览未能加载，但照片上传仍可使用。');
+            }
+            throw fetchErr;
+          } finally {
+            clearTimeout(timeoutId);
+          }
         }));
         const [head, upperBody, lowerBody] = buffers.map(parseLindenBinaryMesh);
         mountNativeClassicAvatar(head, upperBody, lowerBody);
@@ -4439,9 +4455,17 @@
       fitUvView();
       bakeAllTextures();
 
-      await initMediaPipe();
-      await tryAutoLoadNativeHead();
-      document.getElementById('exportBlenderInputBtn').disabled = !findNativeHeadMesh();
+      // Do not serialize startup behind remote AI models. The local photo
+      // picker and editor are ready immediately; remote services initialize
+      // independently and report their own status.
+      initMediaPipe().catch(err => {
+        console.warn('MediaPipe 初始化异常，使用备用几何对齐:', err);
+        setStatus('MediaPipe 不可用，已启用备用几何对齐');
+      });
+      tryAutoLoadNativeHead().finally(() => {
+        const exportButton = document.getElementById('exportBlenderInputBtn');
+        if (exportButton) exportButton.disabled = !findNativeHeadMesh();
+      });
     }
 
     bootstrap();
