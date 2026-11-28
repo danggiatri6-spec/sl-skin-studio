@@ -42,6 +42,10 @@ jobs:
           print(f'Extracted {len(scripts)} inline module script(s)')
           PY
           for f in /tmp/sl-skin-inline-*.mjs; do node --check "$f"; done
+      - name: Check LLM parser syntax and binary fixtures
+        run: |
+          node --check public/js/llm-parser.js
+          node public/js/tests/llm-parser.test.mjs
       - name: Check Blender script Python syntax
         run: python -m py_compile tools/blender/process_sl_geometry.py
       - name: Verify web bridge hooks
