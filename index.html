@@ -577,7 +577,7 @@
       172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109
     ];
 
-    // 39 个核心五官 UV 控制点定义（按参考 SL Head Skin 精确标定）
+    // 36 个核心五官 UV 控制点定义（按参考 SL Head Skin 精确标定）
     // 注意：左右鼻翼 (noseL / noseR) 采用肉质鼻翼外缘，单独高权重锁定
     const CONTROL_POINTS_SPEC = [
       // 眉毛 (6)
@@ -601,12 +601,9 @@
       { id: 'eyeRT1', idx: 385, label: '右上眼睑内侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeLT1', u: 0.602, v: 0.210, w: 1.15 },
       { id: 'eyeRT2', idx: 387, label: '右上眼睑外侧弧点', group: 'eye', color: '#34d399', mirror: 'eyeLT2', u: 0.662, v: 0.210, w: 1.15 },
       { id: 'eyeRB',  idx: 374, label: '右下眼睑', group: 'eye', color: '#34d399', mirror: 'eyeLB',  u: 0.632, v: 0.238, w: 1.2 },
-      // 鼻梁用连续三段控制点，避免单一鼻根点把整条鼻梁拉斜；鼻翼仍单独高权重锁定。
-      { id: 'noseBridge', idx: 168, label: '鼻根', group: 'nose', color: '#22d3ee', mirror: null, u: 0.500, v: 0.215, w: 1.2 },
-      { id: 'noseBridgeUpper', idx: 6, label: '鼻梁上段', group: 'nose', color: '#22d3ee', mirror: null, u: 0.500, v: 0.246, w: 1.35 },
-      { id: 'noseBridgeMid', idx: 197, label: '鼻梁中段', group: 'nose', color: '#22d3ee', mirror: null, u: 0.500, v: 0.274, w: 1.45 },
-      { id: 'noseBridgeLower', idx: 195, label: '鼻梁下段', group: 'nose', color: '#22d3ee', mirror: null, u: 0.500, v: 0.299, w: 1.45 },
-      { id: 'noseTip', idx: 4, label: '鼻尖', group: 'nose', color: '#22d3ee', mirror: null, u: 0.500, v: 0.318, w: 1.6 },
+      // 鼻梁只保留鼻根、鼻尖两个轴向控制点；两点 X 坐标强制相同，确保鼻梁始终垂直。
+      { id: 'noseBridge', idx: 168, label: '鼻根', group: 'nose', color: '#22d3ee', mirror: null, u: 0.500, v: 0.215, w: 1.6 },
+      { id: 'noseTip', idx: 4, label: '鼻尖', group: 'nose', color: '#22d3ee', mirror: null, u: 0.500, v: 0.318, w: 1.8 },
       { id: 'noseL', idx: 98, label: '左鼻翼外缘', group: 'nose', color: '#22d3ee', mirror: 'noseR', u: 0.435, v: 0.326, w: 2.2 },
       { id: 'noseR', idx: 327, label: '右鼻翼外缘', group: 'nose', color: '#22d3ee', mirror: 'noseL', u: 0.565, v: 0.326, w: 2.2 },
       // 嘴唇采用外轮廓 + 内唇缘双层控制，避免只靠四点造成唇峰、唇厚和嘴角扭曲。
@@ -634,7 +631,7 @@
       ['eyeLI', 'eyeLB'], ['eyeLB', 'eyeLO'],
       ['eyeRI', 'eyeRT1'], ['eyeRT1', 'eyeRT'], ['eyeRT', 'eyeRT2'], ['eyeRT2', 'eyeRO'],
       ['eyeRO', 'eyeRB'], ['eyeRB', 'eyeRI'],
-      ['noseBridge', 'noseBridgeUpper'], ['noseBridgeUpper', 'noseBridgeMid'], ['noseBridgeMid', 'noseBridgeLower'], ['noseBridgeLower', 'noseTip'],
+      ['noseBridge', 'noseTip'],
       ['noseL', 'noseTip'], ['noseTip', 'noseR'], ['noseL', 'noseR'],
       ['mouthL', 'mouthUpperL'], ['mouthUpperL', 'mouthT'], ['mouthT', 'mouthUpperR'], ['mouthUpperR', 'mouthR'],
       ['mouthR', 'mouthLowerR'], ['mouthLowerR', 'mouthB'], ['mouthB', 'mouthLowerL'], ['mouthLowerL', 'mouthL'],
@@ -683,7 +680,7 @@
       photoW: 0,
       photoH: 0,
       photoLandmarks: null, // 468 点（像素坐标）
-      photoControlPts: null, // 39 个对应原照像素坐标 { id: {x, y} }
+      photoControlPts: null, // 36 个对应原照像素坐标 { id: {x, y} }
       photoFaceMaskCanvas: null,
       photoFaceMaskData: null,
       photoMaskEdits: null,
@@ -1270,7 +1267,6 @@
         ['faceHeight','forehead','chin'],['eyeWidthL','eyeLO','eyeLI'],['eyeWidthR','eyeRI','eyeRO'],
         ['interocular','eyeLI','eyeRI'],['eyeHeightL','eyeLT','eyeLB'],['eyeHeightR','eyeRT','eyeRB'],
         ['noseWidth','noseL','noseR'],['noseLength','noseBridge','noseTip'],
-        ['noseBridgeUpperSpan','noseBridgeUpper','noseBridgeMid'],['noseBridgeLowerSpan','noseBridgeMid','noseBridgeLower'],
         ['mouthWidth','mouthL','mouthR'],['mouthHeight','mouthT','mouthB'],
         ['upperLipArc','mouthUpperL','mouthUpperR'],['lowerLipArc','mouthLowerL','mouthLowerR'],
         ['innerLipWidth','mouthInnerUpperL','mouthInnerUpperR']
@@ -1364,16 +1360,10 @@
       pts.mouthT.x += (midX - pts.mouthT.x) * 0.18;
       pts.mouthB.x += (midX - pts.mouthB.x) * 0.14;
 
-      // 鼻梁控制点约束到“鼻根—鼻尖”轴线，而不是逐点向屏幕垂直中线拉拽。
-      // 轴线允许轻微倾斜，以保留头部姿态和真实鼻型；四个鼻梁点在轴线上按 y 位置插值。
-      const root = pts.noseBridge, tip = pts.noseTip;
-      const dy = Math.max(1, tip.y - root.y);
-      const bridgeIds = ['noseBridgeUpper', 'noseBridgeMid', 'noseBridgeLower'];
-      for (const id of bridgeIds) {
-        const p = pts[id];
-        const t = clamp((p.y - root.y) / dy, 0, 1);
-        p.x = root.x + (tip.x - root.x) * t;
-      }
+      // 鼻梁轴线锁定为照片坐标系的垂直线（X 恒等于双眼内眼角中点）。
+      // 不跟随 MediaPipe 对鼻根/鼻尖的横向抖动，鼻梁绝不产生倾斜。
+      pts.noseBridge.x = midX;
+      pts.noseTip.x = midX;
       return pts;
     }
 
@@ -1988,7 +1978,7 @@
           ];
         };
 
-        const noseAnchors = ['noseBridge', 'noseBridgeUpper', 'noseBridgeMid', 'noseBridgeLower', 'noseL', 'noseR', 'noseTip'];
+        const noseAnchors = ['noseBridge', 'noseTip', 'noseL', 'noseR'];
         for (let pass = 0; pass < 3; pass++) {
           const deltas = noseAnchors.map(id => {
             const uv = uvPts[id];
@@ -2934,7 +2924,7 @@
         ctx.restore();
       }
 
-      // 39 点关键点与青色鼻翼宽度标尺
+      // 36 点关键点与青色鼻翼宽度标尺
       if (document.getElementById('showPhotoLandmarksToggle').checked && state.photoControlPts) {
         const pts = state.photoControlPts;
         ctx.save();
