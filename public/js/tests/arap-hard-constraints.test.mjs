@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {insertControlVertices,solveHardConstrainedArap} from '../arap-hard-constraints.js';
+import {insertControlVertices,solveHardConstrainedArap,solveArapGridPatch} from '../arap-hard-constraints.js';
 
 const source=[[0,0],[2,0],[2,2],[0,2]];
 const target=source.map(p=>p.slice());
@@ -29,3 +29,23 @@ assert.throws(()=>solveHardConstrainedArap({
 }),/duplicate hard anchor/);
 
 console.log('Hard-constrained ARAP tests passed');
+
+const gridCols=12,gridRows=10,uvMinU=0,uvMaxU=1,uvMinV=0,uvMaxV=1;
+const gridX=new Float32Array((gridCols+1)*(gridRows+1));
+const gridY=new Float32Array(gridX.length);
+for(let r=0;r<=gridRows;r++)for(let col=0;col<=gridCols;col++){
+  const i=r*(gridCols+1)+col;
+  gridX[i]=col*20;gridY[i]=r*20;
+}
+const patch=solveArapGridPatch({
+  gridX,gridY,gridCols,gridRows,uvMinU,uvMaxU,uvMinV,uvMaxV,
+  paddingCells:2,iterations:8,
+  anchors:[
+    {id:'eye-a',u:.31,v:.34,x:7,y:8},
+    {id:'eye-b',u:.69,v:.66,x:13,y:12}
+  ]
+});
+assert.equal(patch.maxAnchorErrorPx,0,'grid patch must keep both landmark constraints exact');
+assert.equal(patch.anchorResults.length,2);
+assert.ok(patch.foldFree,'moderate edit must remain fold-free');
+assert.ok(patch.patch.width<gridCols+1&&patch.patch.height<gridRows+1,'only a local patch should be solved');
