@@ -27,6 +27,14 @@ jobs:
         uses: actions/configure-pages@v5
         with:
           enablement: true
+      - name: Fetch official Second Life classic avatar resources
+        run: |
+          mkdir -p public/models/secondlife-classic
+          BASE="https://raw.githubusercontent.com/secondlife/viewer/develop/indra/newview/character"
+          curl --fail --location --retry 3 "$BASE/avatar_head.llm" -o public/models/secondlife-classic/avatar_head.llm
+          curl --fail --location --retry 3 "$BASE/avatar_lad.xml" -o public/models/secondlife-classic/avatar_lad.xml
+          curl --fail --location --retry 3 "$BASE/avatar_skeleton.xml" -o public/models/secondlife-classic/avatar_skeleton.xml
+          printf '%s\n' "Source: https://github.com/secondlife/viewer/tree/develop/indra/newview/character" "Classic Linden avatar resources. The .llm head mesh is parsed by the app's native LLM loader." > public/models/secondlife-classic/SOURCE.txt
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
