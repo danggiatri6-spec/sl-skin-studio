@@ -4747,15 +4747,9 @@
         };
         const drawEye = (ids, upper, lowerId) => {
           const raw=ids.map(get), cx=raw.reduce((s,p)=>s+p.x,0)/raw.length, cy=raw.reduce((s,p)=>s+p.y,0)/raw.length;
-          // SL 原生眼球开口通常宽于内外眼角/睑缘采样点围成的紧凑多边形。
-          // 黑色开口蒙版需覆盖真实眼裂，而非把控制点多边形再次缩小。
-          // 以轮廓中心作左右/上下独立扩展；控制点本身及其镜像坐标不被改写。
-          const EYE_APERTURE_EXPAND_X = 1.22;
-          const EYE_APERTURE_EXPAND_Y = 1.35;
-          const q=Object.fromEntries(ids.map((id,i)=>[id,{
-            x:cx+(raw[i].x-cx)*EYE_APERTURE_EXPAND_X,
-            y:cy+(raw[i].y-cy)*EYE_APERTURE_EXPAND_Y
-          }]));
+          // 黑色眼裂蒙版必须严格受 UV 控制点轮廓约束，不允许额外缩放或外扩。
+          // 每个曲线端点/控制柄直接取对应 UV 控制点；曲线不会使用控制点包围盒之外的坐标。
+          const q=Object.fromEntries(ids.map((id,i)=>[id,{x:raw[i].x,y:raw[i].y}]));
           ctx.beginPath();
           ctx.moveTo(q[upper[0]].x,q[upper[0]].y);
           ctx.quadraticCurveTo(q[upper[1]].x,q[upper[1]].y,q[upper[2]].x,q[upper[2]].y);
