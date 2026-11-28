@@ -30,7 +30,8 @@ function makeFixture({ withWeights = false, withMorph = false } = {}) {
     for (const v of [0.1,0.2,0.3, 0,0,1, 1,0,0, 0.4,0.5]) f32(v);
   }
   fixed('End Morphs');
-  const all = Buffer.concat(chunks);\n  return all.buffer.slice(all.byteOffset, all.byteOffset + all.byteLength);
+  const all = Buffer.concat(chunks);
+  return all.buffer.slice(all.byteOffset, all.byteOffset + all.byteLength);
 }
 
 const base = parseLindenBinaryMeshData(makeFixture());
