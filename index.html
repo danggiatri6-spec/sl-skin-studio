@@ -393,7 +393,6 @@
             <option value="ai">查看：AI 受限重绘结果</option>
             <option value="ai-diagnostic">查看：AI 约束违规诊断</option>
           </select>
-          <input id="aiCleanTextureInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
           <input id="aiTextureInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
           <button id="exportAiKitBtn" class="px-2 py-1 rounded bg-violet-900/70 hover:bg-violet-800 border border-violet-700 text-[10px] text-violet-100 cursor-pointer">导出 AI 工作包</button>
           <button id="exportMaterialSetBtn" class="px-2 py-1 rounded bg-emerald-900/70 hover:bg-emerald-800 border border-emerald-700 text-[10px] text-emerald-100 cursor-pointer">导出 Base / Normal / Specular</button>
@@ -403,10 +402,6 @@
           <button id="importAiTextureBtn" class="px-2 py-1 rounded bg-violet-900/70 hover:bg-violet-800 border border-violet-700 text-[10px] text-violet-100 cursor-pointer">导入真实质感层</button>
     <button id="exportAiAuditBtn" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] text-slate-200 cursor-pointer">导出 AI 审计报告</button>
                 <button id="applyAiTextureBtn" disabled class="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-500 cursor-not-allowed">生成双层混合预览</button>
-                <label class="flex items-center gap-2 text-[10px] text-slate-300">真实感
-                  <input id="aiRealismOpacity" type="range" min="0" max="100" value="38" class="w-24 accent-violet-400" disabled />
-                  <span id="aiRealismOpacityValue" class="font-mono text-violet-300 w-9">38%</span>
-                </label>
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-300">
@@ -715,10 +710,7 @@
       headSpecularTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
       blendDifferenceTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
       // AI 结果先作为候选层导入；受限合成层独立保存，不覆盖传统烘焙结果
-      aiCleanTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
       aiCandidateTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
-      aiRealismOpacity: 0.38,
-      hasAiClean: false,
       aiConstraintDiagnosticTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
       aiConstraintMetrics: null,
       aiFinalTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
@@ -3970,6 +3962,10 @@
       const output=new ImageData(new Uint8ClampedArray(source),w,h),dst=output.data;
       const mask=state.photoSemanticFaceMaskData || state.photoFaceMaskData;
       const lms=state.photoLandmarks;
+      const landmarkBounds=lms&&lms.length?{
+        minX:Math.min(...lms.map(q=>q.x*w)),maxX:Math.max(...lms.map(q=>q.x*w)),
+        minY:Math.min(...lms.map(q=>q.y*h)),maxY:Math.max(...lms.map(q=>q.y*h))
+      }:null;
       const point=(id)=>lms&&lms[id]?{x:lms[id].x*w,y:lms[id].y*h}:null;
       const eyeZones=[];
       for(const side of [{a:33,b:133,lower:145},{a:362,b:263,lower:374}]){
@@ -3985,11 +3981,9 @@
       const lum=(d,o)=>0.2126*d[o]+0.7152*d[o+1]+0.0722*d[o+2];
       const getMask=(p,x,y)=>{
         if(mask&&mask.length===n){const v=mask[p];return v>1?v/255:clamp(v,0,1);}
-        if(lms&&lms.length){
-          const xs=lms.map(q=>q.x*w),ys=lms.map(q=>q.y*h);
-          const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
-          const nx=(x-(minX+maxX)*.5)/Math.max(1,(maxX-minX)*.56);
-          const ny=(y-(minY+maxY)*.5)/Math.max(1,(maxY-minY)*.58);
+        if(landmarkBounds){
+          const nx=(x-(landmarkBounds.minX+landmarkBounds.maxX)*.5)/Math.max(1,(landmarkBounds.maxX-landmarkBounds.minX)*.56);
+          const ny=(y-(landmarkBounds.minY+landmarkBounds.maxY)*.5)/Math.max(1,(landmarkBounds.maxY-landmarkBounds.minY)*.58);
           return 1-smoothstep(.82,1.08,Math.hypot(nx,ny));
         }
         return 0;
@@ -4006,7 +4000,7 @@
         const wrinkleMask=smoothstep(2.5,18,localDiff)*(1-edge*.68);
         const smoothAmt=skin*Math.min(.52,smooth*.42+wrinkle*wrinkleMask*.38);
         // 色斑以局部色度异常为主进行修复，尽量保留亮度和大尺度明暗。
-        const chroma=Math.hypot((source[o]-blurred[o])-(source[o+1]-blurred[o+1]),(source[o+2]-blurred[o+1]));
+        const chroma=Math.hypot((source[o]-blurred[o])-(source[o+1]-blurred[o+1]),(source[o+2]-blurred[o+2]));
         const spotAmt=skin*spots*smoothstep(10,38,chroma)*.58;
         let bagAmt=0,troughAmt=0;
         for(const z of eyeZones){
@@ -4629,11 +4623,13 @@
           state.hasAiFinal = false;
           const audit = auditAiCandidateConstraints();
           const b = document.getElementById('applyAiTextureBtn');
-          updateAiApplyAvailability();
+          const applyBtn = document.getElementById('applyAiTextureBtn');
+          applyBtn.disabled = true;
+          applyBtn.className = 'px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-500 cursor-not-allowed';
           state.activeTextureView = 'ai';
           document.getElementById('textureViewSelect').value = 'ai';
           renderMiddleUvPanel();
-          setStatus(`真实质感层已载入并完成审计：保护区改动 ${audit.protected.changedPercent}%，蒙版外改动 ${audit.outsideMask.changedPercent}%。还需导入完美底图才能生成双层混合。`);
+          setStatus(`AI 候选已载入并完成约束审计：保护区改动 ${audit.protected.changedPercent}%（最大通道差 ${audit.protected.max}），蒙版外改动 ${audit.outsideMask.changedPercent}%，控制点邻域最大边缘质心偏移 ${audit.maxFeatureEdgeCentroidShiftPx}px。可切换“AI 约束违规诊断”查看。`);
         });
         aiInput.value = '';
       });
