@@ -1859,6 +1859,7 @@
         }
       }
 
+      const refScale = Math.max(1e-3, sim.scale);
       if (EYE_FOCUS_ONLY) {
         // Eye calibration uses a hard-constrained ARAP patch. The legacy soft
         // landmark/local-global/TPS-residual stages are bypassed in this mode.
@@ -1896,7 +1897,6 @@
       const accX = new Float32Array(numV);
       const accY = new Float32Array(numV);
       const accW = new Float32Array(numV);
-      const refScale = Math.max(1e-3, sim.scale);
       const wStretch = state.lambdaStretch;
       const wArea = state.lambdaArea;
       const wSmooth = state.lambdaSmooth * 1.4;
