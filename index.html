@@ -2063,23 +2063,29 @@
       };
       let eyeAnchorErrors=[];
       if(eyeAnchors.length===eyeAnchorIds.length){
-        const residualX=[],residualY=[];
-        for(const a of eyeAnchors){
-          const cur=evalGridBilinear(gx,gy,a.uv.u,a.uv.v);
-          residualX.push(a.target.x-cur[0]);residualY.push(a.target.y-cur[1]);
-        }
-        const coeffX=solveDense(matrix,residualX),coeffY=solveDense(matrix,residualY);
-        for(let i=0;i<numV;i++){
-          let dx=0,dy=0;
-          for(let j=0;j<eyeAnchors.length;j++){
-            dx+=coeffX[j]*eyeBasis[j][i];dy+=coeffY[j]*eyeBasis[j][i];
+        try {
+          const residualX=[],residualY=[];
+          for(const a of eyeAnchors){
+            const cur=evalGridBilinear(gx,gy,a.uv.u,a.uv.v);
+            residualX.push(a.target.x-cur[0]);residualY.push(a.target.y-cur[1]);
           }
-          gx[i]+=dx;gy[i]+=dy;
+          // Tiny diagonal damping prevents near-coincident landmarks from destabilizing the solve.
+          for(let i=0;i<matrix.length;i++)matrix[i][i]+=1e-7;
+          const coeffX=solveDense(matrix,residualX),coeffY=solveDense(matrix,residualY);
+          for(let i=0;i<numV;i++){
+            let dx=0,dy=0;
+            for(let j=0;j<eyeAnchors.length;j++){
+              dx+=coeffX[j]*eyeBasis[j][i];dy+=coeffY[j]*eyeBasis[j][i];
+            }
+            gx[i]+=dx;gy[i]+=dy;
+          }
+          eyeAnchorErrors=eyeAnchors.map(a=>{
+            const cur=evalGridBilinear(gx,gy,a.uv.u,a.uv.v);
+            return {id:a.id,errorPx:Math.hypot(cur[0]-a.target.x,cur[1]-a.target.y)};
+          });
+        } catch(err) {
+          console.warn('眼部硬锚点求解失败，保留原网格:',err);
         }
-        eyeAnchorErrors=eyeAnchors.map(a=>{
-          const cur=evalGridBilinear(gx,gy,a.uv.u,a.uv.v);
-          return {id:a.id,errorPx:Math.hypot(cur[0]-a.target.x,cur[1]-a.target.y)};
-        });
       } else {
         console.warn('眼部硬锚点未执行：控制点缺失',eyeAnchors.map(a=>a.id));
       }
@@ -2088,6 +2094,11 @@
         maxErrorPx:eyeAnchorErrors.length?Math.max(...eyeAnchorErrors.map(x=>x.errorPx)):null,
         points:eyeAnchorErrors
       };
+      const eyeMetricEl=document.getElementById('controlPointPixelMetrics');
+      if(eyeMetricEl){
+        const errText=state.eyeAnchorMetrics.maxErrorPx===null?'未锁定':state.eyeAnchorMetrics.maxErrorPx.toFixed(3)+' px';
+        eyeMetricEl.insertAdjacentHTML('beforeend','<div class="text-emerald-300 pt-1">双眼 UV 锚点锁定：'+state.eyeAnchorMetrics.count+'/12 · 最大误差 '+errText+'</div>');
+      }
       console.info('SL eye UV hard-anchor residual (photo px):',state.eyeAnchorMetrics);
 
       state.gridX = gx;
