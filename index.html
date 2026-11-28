@@ -2007,6 +2007,89 @@
         }
       }
 
+      // 3b) 精确锁定双眼 UV 锚点：眼角、上睑弧线、下睑均为硬约束。
+      // 用与网格双线性采样一致的离散高斯基函数建立小型线性系统，
+      // 求解每个控制点的残差补偿；避免继续依赖 Local-Global 的软权重。
+      const eyeAnchorIds = ['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB',
+                            'eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO','eyeRB'];
+      const eyeAnchors = eyeAnchorIds.map(id => ({
+        id, uv: uvPts[id], target: state.photoControlPts[id]
+      })).filter(a => a.uv && a.target &&
+        Number.isFinite(a.uv.u) && Number.isFinite(a.uv.v) &&
+        Number.isFinite(a.target.x) && Number.isFinite(a.target.y));
+      const evalGridBilinear = (arrX, arrY, u, v) => {
+        const fc = clamp((u - UV_MIN_U) / duCell, 0, cols - 1e-4);
+        const fr = clamp((v - UV_MIN_V) / dvCell, 0, rows - 1e-4);
+        const c0 = Math.floor(fc), r0 = Math.floor(fr);
+        const tx = fc - c0, ty = fr - r0;
+        const i00 = idxOf(c0,r0), i10 = idxOf(c0+1,r0);
+        const i01 = idxOf(c0,r0+1), i11 = idxOf(c0+1,r0+1);
+        return [
+          arrX[i00]*(1-tx)*(1-ty)+arrX[i10]*tx*(1-ty)+arrX[i01]*(1-tx)*ty+arrX[i11]*tx*ty,
+          arrY[i00]*(1-tx)*(1-ty)+arrY[i10]*tx*(1-ty)+arrY[i01]*(1-tx)*ty+arrY[i11]*tx*ty
+        ];
+      };
+      const eyeSigma = 0.024;
+      const eyeBasis = eyeAnchors.map(a => {
+        const field = new Float64Array(numV);
+        for(let r=0;r<=rows;r++){
+          const v=UV_MIN_V+r*dvCell;
+          for(let c=0;c<=cols;c++){
+            const u=UV_MIN_U+c*duCell, d2=(u-a.uv.u)**2+(v-a.uv.v)**2;
+            field[idxOf(c,r)]=Math.exp(-d2/(2*eyeSigma*eyeSigma));
+          }
+        }
+        return field;
+      });
+      const matrix = eyeAnchors.map(a =>
+        eyeBasis.map(field => {
+          const z=evalGridBilinear(field,field,a.uv.u,a.uv.v);
+          return z[0];
+        })
+      );
+      const solveDense = (A, rhs) => {
+        const n=rhs.length, m=A.map((row,i)=>[...row,rhs[i]]);
+        for(let c=0;c<n;c++){
+          let pivot=c;
+          for(let r=c+1;r<n;r++)if(Math.abs(m[r][c])>Math.abs(m[pivot][c]))pivot=r;
+          if(Math.abs(m[pivot][c])<1e-9)throw new Error('eye anchor matrix singular');
+          [m[c],m[pivot]]=[m[pivot],m[c]];
+          const div=m[c][c];for(let k=c;k<=n;k++)m[c][k]/=div;
+          for(let r=0;r<n;r++)if(r!==c){
+            const q=m[r][c];for(let k=c;k<=n;k++)m[r][k]-=q*m[c][k];
+          }
+        }
+        return m.map(row=>row[n]);
+      };
+      let eyeAnchorErrors=[];
+      if(eyeAnchors.length===eyeAnchorIds.length){
+        const residualX=[],residualY=[];
+        for(const a of eyeAnchors){
+          const cur=evalGridBilinear(gx,gy,a.uv.u,a.uv.v);
+          residualX.push(a.target.x-cur[0]);residualY.push(a.target.y-cur[1]);
+        }
+        const coeffX=solveDense(matrix,residualX),coeffY=solveDense(matrix,residualY);
+        for(let i=0;i<numV;i++){
+          let dx=0,dy=0;
+          for(let j=0;j<eyeAnchors.length;j++){
+            dx+=coeffX[j]*eyeBasis[j][i];dy+=coeffY[j]*eyeBasis[j][i];
+          }
+          gx[i]+=dx;gy[i]+=dy;
+        }
+        eyeAnchorErrors=eyeAnchors.map(a=>{
+          const cur=evalGridBilinear(gx,gy,a.uv.u,a.uv.v);
+          return {id:a.id,errorPx:Math.hypot(cur[0]-a.target.x,cur[1]-a.target.y)};
+        });
+      } else {
+        console.warn('眼部硬锚点未执行：控制点缺失',eyeAnchors.map(a=>a.id));
+      }
+      state.eyeAnchorMetrics={
+        count:eyeAnchorErrors.length,
+        maxErrorPx:eyeAnchorErrors.length?Math.max(...eyeAnchorErrors.map(x=>x.errorPx)):null,
+        points:eyeAnchorErrors
+      };
+      console.info('SL eye UV hard-anchor residual (photo px):',state.eyeAnchorMetrics);
+
       state.gridX = gx;
       state.gridY = gy;
 
