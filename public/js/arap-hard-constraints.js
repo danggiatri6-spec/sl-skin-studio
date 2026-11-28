@@ -147,7 +147,7 @@ export function solveHardConstrainedArap({vertices,triangles,anchors,iterations=
   const residuals=[...fixedTargets].map(([index,target])=>({index,errorPx:Math.hypot(q[index][0]-target[0],q[index][1]-target[1])}));
   const maxAnchorErrorPx=Math.max(0,...residuals.map(r=>r.errorPx));
   const signedAreas=triangles.map(([a,b,c])=>cross(q[a],q[b],q[c])*0.5);
-  const referenceAreas=triangles.map(([a,b,c])=>cross(vertices[a],vertices[b],vertices[c])*0.5);
+  const referenceAreas=triangles.map(([a,b,c])=>cross(referenceVertices[a],referenceVertices[b],referenceVertices[c])*0.5);
   const flippedTriangles=signedAreas.map((area,i)=>({index:i,area,referenceArea:referenceAreas[i]}))
     .filter(x=>Math.abs(x.referenceArea)<1e-12||area*x.referenceArea<=0);
   return {vertices:q,iterations,residuals,maxAnchorErrorPx,flippedTriangles,foldFree:flippedTriangles.length===0&&maxAnchorErrorPx<=tolerancePx};
@@ -172,8 +172,10 @@ function solveDenseSystem(A,b){
 // row of B (four grid vertices); after every global step we project onto Bq=t
 // using the minimum weighted-norm correction. This matches the studio's existing
 // bilinear UV sampler exactly, unlike adding invisible off-grid vertices.
-export function solveBilinearConstrainedArap({vertices,triangles,anchors,boundary=[],iterations=10}){
-  const n=vertices.length,q=vertices.map(p=>[+p[0],+p[1]]),edges=buildEdges(triangles);
+export function solveBilinearConstrainedArap({vertices,referenceVertices=vertices,triangles,anchors,boundary=[],iterations=10}){
+  const n=vertices.length;
+  if(!Array.isArray(referenceVertices)||referenceVertices.length!==n)throw new TypeError('reference mesh must match vertex count');
+  const q=vertices.map(p=>[+p[0],+p[1]]),edges=buildEdges(triangles);
   const fixedMask=new Uint8Array(n),fixedValues=new Map();
   for(const a of boundary){
     if(!Number.isInteger(a.index)||a.index<0||a.index>=n||!Array.isArray(a.target))throw new TypeError('invalid ARAP boundary pin');
@@ -267,11 +269,13 @@ export function solveArapGridPatch({
   const r0=Math.max(0,Math.min(...rVals)-paddingCells),r1=Math.min(gridRows,Math.max(...rVals)+1+paddingCells);
   const width=c1-c0+1,height=r1-r0+1;
   if(width<2||height<2)throw new Error('ARAP patch is too small');
-  const vertices=[],triangles=[],globalIds=[];
+  const vertices=[],referenceVertices=[],triangles=[],globalIds=[];
   const localIndex=(col,r)=>(r-r0)*width+(col-c0);
   for(let r=r0;r<=r1;r++)for(let col=c0;col<=c1;col++){
     const gid=r*(gridCols+1)+col;
-    vertices.push([gridX[gid],gridY[gid]]);globalIds.push(gid);
+    vertices.push([gridX[gid],gridY[gid]]);
+    referenceVertices.push([uvMinU+col*du,uvMinV+r*dv]);
+    globalIds.push(gid);
   }
   for(let r=r0;r<r1;r++)for(let col=c0;col<c1;col++){
     const a=localIndex(col,r),b=localIndex(col+1,r),d=localIndex(col,r+1),e=localIndex(col+1,r+1);
@@ -291,7 +295,7 @@ export function solveArapGridPatch({
       const index=r*width+col;boundary.push({index,target:vertices[index]});
     }
   }
-  const solved=solveBilinearConstrainedArap({vertices,triangles,anchors:constraints,boundary,iterations});
+  const solved=solveBilinearConstrainedArap({vertices,referenceVertices,triangles,anchors:constraints,boundary,iterations});
   const outX=new Float32Array(gridX),outY=new Float32Array(gridY);
   for(let i=0;i<globalIds.length;i++){outX[globalIds[i]]=solved.vertices[i][0];outY[globalIds[i]]=solved.vertices[i][1];}
   return {
