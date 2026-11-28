@@ -1844,7 +1844,7 @@
       // 1) 全局相似变换 + 39 点加权 TPS 光滑初始化
       const sim = fitSimilarityUvToPhoto(pairs);
       const regLambda = 0.0004 + (1 - state.lambdaLandmark) * 0.012;
-      const evalTps = fitWeightedTPSResidual(pairs, sim, regLambda);
+      const evalTps = EYE_FOCUS_ONLY ? (() => [0, 0]) : fitWeightedTPSResidual(pairs, sim, regLambda);
 
       const gx = new Float32Array(numV);
       const gy = new Float32Array(numV);
