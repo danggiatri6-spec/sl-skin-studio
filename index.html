@@ -586,6 +586,9 @@
     // =========================================================================
     const state = {
       faceLandmarker: null,
+      faceSkinSegmenter: null,
+      photoSemanticFaceMaskData: null,
+      photoSemanticMaskInfo: null,
       activeSlot: 'head',
 
       // 原始照片只读缓存（绝不做破坏性缩放或拉宽）
@@ -970,7 +973,25 @@
           runningMode: 'IMAGE',
           numFaces: 1
         });
-        setStatus('MediaPipe 引擎就绪，请上传正面人脸照片');
+        // 独立语义分割：类别 3 = face-skin，1 = hair，0 = background。
+        // 不再把 Face Mesh 椭圆本身当成皮肤分割器。
+        try {
+          state.faceSkinSegmenter = await vision.ImageSegmenter.createFromOptions(filesetResolver, {
+            baseOptions: {
+              modelAssetPath: 'https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Multiclass/resolve/main/selfie_multiclass_256x256.tflite',
+              delegate: 'CPU'
+            },
+            runningMode: 'IMAGE',
+            outputCategoryMask: true,
+            outputConfidenceMasks: true
+          });
+          setStatus('人脸关键点与皮肤语义分割引擎就绪');
+        } catch (segErr) {
+          state.faceSkinSegmenter = null;
+          console.warn('人脸皮肤语义分割模型加载失败，将使用轮廓蒙版:', segErr);
+          setStatus('人脸关键点就绪；皮肤分割模型未加载，当前为轮廓备用模式');
+        }
+        if (!state.faceSkinSegmenter) setStatus('MediaPipe 引擎就绪，请上传正面人脸照片');
       } catch (err) {
         console.warn('MediaPipe 加载失败，将使用备用几何估计:', err);
         setStatus('MediaPipe 离线受限（已启用备用几何对齐）');
@@ -1289,6 +1310,63 @@
       return lms;
     }
 
+    // 使用 MediaPipe SelfieMulticlass 的 face-skin 类别生成独立皮肤蒙版。
+    // 类别定义：0 background / 1 hair / 2 body-skin / 3 face-skin / 4 clothes / 5 others。
+    async function buildPhotoSemanticFaceMask() {
+      state.photoSemanticFaceMaskData = null;
+      state.photoSemanticMaskInfo = null;
+      if (!state.faceSkinSegmenter || !state.photoCanvas || !state.photoW || !state.photoH) return false;
+      try {
+        const result = await new Promise((resolve, reject) => {
+          try { state.faceSkinSegmenter.segment(state.photoCanvas, resolve); }
+          catch (err) { reject(err); }
+        });
+        const mask = result?.confidenceMasks?.[3] || result?.categoryMask;
+        if (!mask) throw new Error('分割模型未返回 face-skin mask');
+        const mw = mask.width, mh = mask.height;
+        if (!mw || !mh) throw new Error('分割蒙版尺寸无效');
+        let source = null;
+        let isConfidence = false;
+        if (result?.confidenceMasks?.[3] && typeof result.confidenceMasks[3].getAsFloat32Array === 'function') {
+          source = result.confidenceMasks[3].getAsFloat32Array();
+          isConfidence = true;
+        } else if (typeof mask.getAsUint8Array === 'function') {
+          source = mask.getAsUint8Array();
+        }
+        if (!source || source.length < mw * mh) throw new Error('分割蒙版数据不可用');
+
+        const out = new Float32Array(state.photoW * state.photoH);
+        const sw = state.photoW, sh = state.photoH;
+        for (let y = 0; y < sh; y++) {
+          const sy = (y + 0.5) * mh / sh - 0.5;
+          const y0 = clamp(Math.floor(sy), 0, mh - 1), y1 = Math.min(mh - 1, y0 + 1);
+          const fy = clamp(sy - Math.floor(sy), 0, 1);
+          for (let x = 0; x < sw; x++) {
+            const sx = (x + 0.5) * mw / sw - 0.5;
+            const x0 = clamp(Math.floor(sx), 0, mw - 1), x1 = Math.min(mw - 1, x0 + 1);
+            const fx = clamp(sx - Math.floor(sx), 0, 1);
+            const i00 = y0 * mw + x0, i10 = y0 * mw + x1;
+            const i01 = y1 * mw + x0, i11 = y1 * mw + x1;
+            const v00 = isConfidence ? source[i00] : (source[i00] === 3 ? 1 : 0);
+            const v10 = isConfidence ? source[i10] : (source[i10] === 3 ? 1 : 0);
+            const v01 = isConfidence ? source[i01] : (source[i01] === 3 ? 1 : 0);
+            const v11 = isConfidence ? source[i11] : (source[i11] === 3 ? 1 : 0);
+            const top = v00 * (1 - fx) + v10 * fx;
+            const bottom = v01 * (1 - fx) + v11 * fx;
+            out[y * sw + x] = clamp(top * (1 - fy) + bottom * fy, 0, 1);
+          }
+        }
+        state.photoSemanticFaceMaskData = out;
+        state.photoSemanticMaskInfo = { width: mw, height: mh, source: isConfidence ? 'confidence-face-skin' : 'category-face-skin' };
+        return true;
+      } catch (err) {
+        console.warn('人脸皮肤语义分割失败:', err);
+        state.photoSemanticFaceMaskData = null;
+        state.photoSemanticMaskInfo = null;
+        return false;
+      }
+    }
+
     async function detectPhotoLandmarks() {
       if (!state.photoCanvas) return;
       const badge = document.getElementById('landmarkSourceBadge');
@@ -1312,6 +1390,7 @@
       }
       state.photoLandmarks = lms;
       state.photoLandmarksSource = (badge.textContent.includes('MediaPipe')) ? 'mediapipe' : 'fallback';
+      await buildPhotoSemanticFaceMask();
       state.generatedShapeParams=null;
       const shapeDownload=document.getElementById('downloadShapeBtn');if(shapeDownload)shapeDownload.disabled=true;
       state.photoAnalysisCanvases = {};
@@ -1425,7 +1504,10 @@
       const maskFloat = new Float32Array(pw * ph);
       for (let i = 0; i < maskFloat.length; i++) {
         // 保留自然 alpha 过渡，不使用硬阈值切边。
-        maskFloat[i] = imgData[i * 4 + 3] / 255;
+        const geometricAlpha = imgData[i * 4 + 3] / 255;
+        const semanticAlpha = state.photoSemanticFaceMaskData ? state.photoSemanticFaceMaskData[i] : 1;
+        // FaceMesh 负责限制脸部区域，语义模型负责排除头发/背景/衣物；两者取交集。
+        maskFloat[i] = geometricAlpha * semanticAlpha;
       }
       state.photoFaceMaskCanvas = softCanvas;
       state.photoFaceMaskData = maskFloat;
