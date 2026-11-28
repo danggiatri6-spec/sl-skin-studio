@@ -78,8 +78,8 @@ const reversedPatch=solveArapGridPatch({
   gridX:reversedX,gridY:reversedY,gridCols,gridRows,
   uvMinU,uvMaxU,uvMinV,uvMaxV,paddingCells:2,iterations:4,
   anchors:[
-    {id:'reversed-a',u:.31,v:.34,x:133,y:366},
-    {id:'reversed-b',u:.69,v:.66,x:169,y:334}
+    {id:'reversed-a',u:.31,v:.34,x:137.2,y:366},
+    {id:'reversed-b',u:.69,v:.66,x:182.8,y:334}
   ]
 });
 assert.equal(reversedPatch.foldFree,true,'unchanged reversed photo-space orientation must not be reported as a fold');
