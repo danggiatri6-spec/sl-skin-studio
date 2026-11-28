@@ -75,12 +75,23 @@ function signedArea(points) {
   return Math.abs(sum * 0.5);
 }
 
-export function getClassicEyeAperturePolygons(textureSize = 1024, _uvPts = null, smoothness = 2) {
+export function getClassicEyeAperturePolygons(textureSize = 1024, uvPts = null, smoothness = 2) {
   if (!Number.isInteger(textureSize) || textureSize < 16) throw new RangeError('Invalid texture size');
   if (!Number.isInteger(smoothness) || smoothness < 1 || smoothness > 6) throw new RangeError('Invalid smoothing level');
   const samplesPerSegment = smoothness * 2;
-  const left = toPixels(CLASSIC_LEFT_EYE_UV, textureSize, samplesPerSegment);
-  const right = toPixels(CLASSIC_RIGHT_EYE_UV, textureSize, samplesPerSegment);
+  // The six editable UV handles per eye define the aperture directly. This makes
+  // the black fill follow the exact points the user placed on the base texture.
+  const leftContour = uvPts ? [
+    uvPts.eyeLO, uvPts.eyeLT2, uvPts.eyeLT, uvPts.eyeLT1, uvPts.eyeLI, uvPts.eyeLB
+  ].filter(Boolean) : CLASSIC_LEFT_EYE_UV;
+  const rightContour = uvPts ? [
+    uvPts.eyeRI, uvPts.eyeRT1, uvPts.eyeRT, uvPts.eyeRT2, uvPts.eyeRO, uvPts.eyeRB
+  ].filter(Boolean) : CLASSIC_RIGHT_EYE_UV;
+  if (leftContour.length < 4 || rightContour.length < 4) {
+    throw new Error('Eye aperture requires at least four UV control points per eye');
+  }
+  const left = toPixels(leftContour, textureSize, samplesPerSegment);
+  const right = toPixels(rightContour, textureSize, samplesPerSegment);
   return {
     left: left.smooth, right: right.smooth,
     leftRaw: left.raw, rightRaw: right.raw,
