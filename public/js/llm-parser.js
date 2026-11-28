@@ -96,9 +96,33 @@ export function parseLindenBinaryMeshData(buffer) {
   }
   if (!foundEndMarker) throw new Error('LLM morph section is missing the End Morphs marker');
 
+  // The base-mesh format may append a signed remap count and source/destination
+  // vertex-index pairs after "End Morphs". Some legacy/LOD files end at the
+  // marker, so EOF is also valid.
+  const remaps = [];
+  if (offset < view.byteLength) {
+    const remapCount = i32();
+    if (remapCount < 0 || remapCount > 10000000) {
+      throw new Error('LLM vertex remap count is invalid');
+    }
+    ensure(remapCount * 8, 'vertex remap table');
+    for (let i = 0; i < remapCount; i++) {
+      const source = i32();
+      const destination = i32();
+      if (source < 0 || source >= vertexCount || destination < 0 || destination >= vertexCount) {
+        throw new Error('LLM vertex remap index exceeds vertex count');
+      }
+      remaps.push([source, destination]);
+    }
+  }
+
+  if (offset !== view.byteLength) {
+    throw new Error('LLM has ' + (view.byteLength - offset) + ' unread trailing bytes');
+  }
+
   return {
     positions, normals, binormals, uvs, indices, vertexCount, faceCount,
     hasWeights, hasDetailTexCoords, rotationOrder, position, rotation, scale,
-    jointNames, morphTargets, bytesRead: offset, byteLength: view.byteLength
+    jointNames, morphTargets, remaps, bytesRead: offset, byteLength: view.byteLength
   };
 }
