@@ -1364,17 +1364,16 @@
       pts.mouthT.x += (midX - pts.mouthT.x) * 0.18;
       pts.mouthB.x += (midX - pts.mouthB.x) * 0.14;
 
-      // 鼻梁各段向眼间中线与鼻尖连成的轴线轻度收敛，纠正单点抖动造成的折线感。
-      const tipAxisX = pts.noseTip.x;
-      const bridgeIds = ['noseBridge', 'noseBridgeUpper', 'noseBridgeMid', 'noseBridgeLower'];
-      for (let i = 0; i < bridgeIds.length; i++) {
-        const id = bridgeIds[i], p = pts[id];
-        const t = (p.y - pts.eyeLI.y) / Math.max(1, pts.noseTip.y - pts.eyeLI.y);
-        const axisX = midX + (tipAxisX - midX) * clamp(t, 0, 1);
-        p.x += (axisX - p.x) * 0.38;
+      // 鼻梁控制点约束到“鼻根—鼻尖”轴线，而不是逐点向屏幕垂直中线拉拽。
+      // 轴线允许轻微倾斜，以保留头部姿态和真实鼻型；四个鼻梁点在轴线上按 y 位置插值。
+      const root = pts.noseBridge, tip = pts.noseTip;
+      const dy = Math.max(1, tip.y - root.y);
+      const bridgeIds = ['noseBridgeUpper', 'noseBridgeMid', 'noseBridgeLower'];
+      for (const id of bridgeIds) {
+        const p = pts[id];
+        const t = clamp((p.y - root.y) / dy, 0, 1);
+        p.x = root.x + (tip.x - root.x) * t;
       }
-      // 鼻尖仅轻度回归眼间中线，避免过度把自然鼻型强制成直线。
-      pts.noseTip.x += (midX - pts.noseTip.x) * 0.10;
       return pts;
     }
 
@@ -3956,19 +3955,26 @@
       const spots=Number(document.getElementById('beautySpotsSlider').value)/100;
       const bags=Number(document.getElementById('beautyBagsSlider').value)/100;
       const trough=Number(document.getElementById('beautyTroughSlider').value)/100;
-      const blurRadius=Math.max(1.2,Math.min(4.2,Math.min(w,h)*0.0032));
+      const blurRadius=Math.max(2.2,Math.min(7.0,Math.min(w,h)*0.0052));
       bctx.filter='blur('+blurRadius.toFixed(2)+'px)';
       bctx.drawImage(srcCanvas,0,0); bctx.filter='none';
       const blurred=bctx.getImageData(0,0,w,h).data;
       const output=new ImageData(new Uint8ClampedArray(source),w,h),dst=output.data;
-      let mask=state.photoSemanticFaceMaskData;
-      if(!mask || mask.length!==n) mask=state.photoFaceMaskData;
+      // 美颜优先使用已合并几何轮廓、语义分割和手工修边的最终蒙版。
+      // 语义模型偶尔只输出很窄的高置信区域；覆盖率过低时不能让整张脸几乎不处理。
+      let mask=state.photoFaceMaskData;
       if(!mask || mask.length!==n) mask=null;
       const lms=state.photoLandmarks;
       const landmarkBounds=lms&&lms.length?{
         minX:Math.min(...lms.map(q=>q.x*w)),maxX:Math.max(...lms.map(q=>q.x*w)),
         minY:Math.min(...lms.map(q=>q.y*h)),maxY:Math.max(...lms.map(q=>q.y*h))
       }:null;
+      let maskCoverage=0;
+      if(mask){for(let i=0;i<n;i++)if(mask[i]>.35)maskCoverage++;}
+      const useGeometricFallback=!mask || maskCoverage/n<0.12;
+      if(useGeometricFallback && landmarkBounds){
+        mask=null;
+      }
       const point=(id)=>lms&&lms[id]?{x:lms[id].x*w,y:lms[id].y*h}:null;
       const eyeZones=[];
       for(const side of [{a:33,b:133,lower:145},{a:362,b:263,lower:374}]){
@@ -3985,9 +3991,12 @@
       const getMask=(p,x,y)=>{
         if(mask&&mask.length===n){const v=mask[p];return v>1?v/255:clamp(v,0,1);}
         if(landmarkBounds){
-          const nx=(x-(landmarkBounds.minX+landmarkBounds.maxX)*.5)/Math.max(1,(landmarkBounds.maxX-landmarkBounds.minX)*.56);
-          const ny=(y-(landmarkBounds.minY+landmarkBounds.maxY)*.5)/Math.max(1,(landmarkBounds.maxY-landmarkBounds.minY)*.58);
-          return 1-smoothstep(.82,1.08,Math.hypot(nx,ny));
+          const nx=(x-(landmarkBounds.minX+landmarkBounds.maxX)*.5)/Math.max(1,(landmarkBounds.maxX-landmarkBounds.minX)*.54);
+          const ny=(y-(landmarkBounds.minY+landmarkBounds.maxY)*.5)/Math.max(1,(landmarkBounds.maxY-landmarkBounds.minY)*.57);
+          let v=1-smoothstep(.86,1.10,Math.hypot(nx,ny));
+          const edit=state.photoMaskEdits?.[p]||0;
+          if(edit<0)v=0;else if(edit>0)v=1;
+          return v;
         }
         return 0;
       };
@@ -4000,15 +4009,15 @@
         const gy=Math.abs(lum(source,Math.min(n-1,p+w)*4)-lum(source,Math.max(0,p-w)*4));
         const edge=smoothstep(8,34,Math.hypot(gx,gy));
         // 细纹与高频噪声定向平滑，较强边缘保留以保护眼睑、鼻翼和唇线。
-        const wrinkleMask=smoothstep(2.5,18,localDiff)*(1-edge*.68);
-        const smoothAmt=skin*Math.min(.52,smooth*.42+wrinkle*wrinkleMask*.38);
+        const wrinkleMask=smoothstep(1.8,14,localDiff)*(1-edge*.58);
+        const smoothAmt=skin*Math.min(.72,smooth*.68+wrinkle*wrinkleMask*.52);
         // 色斑以局部色度异常为主进行修复，尽量保留亮度和大尺度明暗。
         const chromaResidual=Math.hypot(
           (source[o]-source[o+2])-(blurred[o]-blurred[o+2]),
           (source[o+1]-source[o+2])-(blurred[o+1]-blurred[o+2])
         );
         const spotContrast=Math.max(localDiff*0.72,chromaResidual*0.9);
-        const spotAmt=skin*spots*smoothstep(7,25,spotContrast)*.42;
+        const spotAmt=skin*spots*smoothstep(5,19,spotContrast)*.72;
         let bagAmt=0,troughAmt=0;
         for(const z of eyeZones){
           const d=Math.hypot((x-z.cx)/z.rx,(y-z.cy)/z.ry);
@@ -4019,7 +4028,7 @@
         for(let k=0;k<3;k++){
           let v=source[o+k]*(1-smoothAmt)+blurred[o+k]*smoothAmt;
           // 斑点处理以局部模糊色彩为目标，但限制单通道变化，防止蜡像感。
-          const chromaBlend=spotAmt*.42;
+          const chromaBlend=spotAmt*.72;
           v=v*(1-chromaBlend)+blurred[o+k]*chromaBlend;
           // 眼袋/泪沟只做低幅度局部提亮，不改动眼睛轮廓或关键点。
           const shadowDepth=Math.max(0,blurLum-origLum);
@@ -4030,6 +4039,9 @@
         dst[o+3]=source[o+3];
       }
       state.photoPixels=dst;
+      let changedPixels=0,totalDelta=0,maxDelta=0;
+      for(let p=0;p<n;p++){const o=p*4;const d=Math.max(Math.abs(dst[o]-source[o]),Math.abs(dst[o+1]-source[o+1]),Math.abs(dst[o+2]-source[o+2]));if(d>2)changedPixels++;totalDelta+=d;maxDelta=Math.max(maxDelta,d);}
+      const changedPct=(100*changedPixels/n).toFixed(1),meanDelta=(totalDelta/n).toFixed(2);
       state.photoRetouchCanvas=makeCanvas(w,h);
       state.photoRetouchCanvas.getContext('2d').putImageData(output,0,0);
       state.photoRetouchActive=true;
@@ -4038,8 +4050,8 @@
       state.photoAnalysisCanvases={};
       bakeAllTextures();
       renderPhotoSpaceCanvas();
-      document.getElementById('beautyStatus').textContent='美颜已应用 · 原图仍保留';
-      setStatus('本地美颜完成：修复结果已参与 UV 贴图，原始照片未被修改');
+      document.getElementById('beautyStatus').textContent=`已处理 ${changedPct}% 像素 · 平均变化 ${meanDelta} · 蒙版 ${useGeometricFallback?'几何回退':'脸部合成'}`;
+      setStatus(`美颜已应用：变化像素 ${changedPct}% / 平均 RGB 变化 ${meanDelta} / 最大变化 ${maxDelta}；结果已参与 UV 重算，原图保留`);
     }
 
     function resetLocalBeauty() {
