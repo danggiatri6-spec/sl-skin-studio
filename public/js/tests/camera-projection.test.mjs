@@ -17,12 +17,17 @@ const coords=[
 const bindings={},photoPoints={};
 for(let i=0;i<coords.length;i++){
  const q=coords[i];bindings[q.id]={found:true,indices:[i,i,i],weights:[1,0,0],position:q.p};
- photoPoints[q.id]={x:200+80*q.p[0]+12*q.p[2],y:150-70*q.p[1]+8*q.p[2]};
+ photoPoints[q.id]={x:200+80*q.p[0],y:150-80*q.p[1]};
 }
 const fitted=fitOrthographicPhotoCamera(mesh,bindings,photoPoints);
-assert.ok(fitted.rmsPx<0.01,'synthetic affine camera should fit exactly');
+assert.ok(fitted.rmsPx<0.01,'uniform-scale orthographic camera should fit exactly');
 assert.equal(fitted.landmarkCount,6);
 assert.equal(fitted.triangleMask[0],1);
 assert.ok(fitted.projected[4*3+2] < fitted.projected[5*3+2],
   'camera-facing front surface must have smaller depth than the back surface');
-console.log('Native SL orthographic camera calibration tests passed');
+const cx=fitted.coefficients.x.slice(0,3),cy=fitted.coefficients.y.slice(0,3);
+const sx=Math.hypot(...cx),sy=Math.hypot(...cy);
+assert.ok(Math.abs(sx-sy)<1e-5,'camera X/Y axes must share one scale');
+assert.ok(Math.abs(cx.reduce((sum,v,i)=>sum+v*cy[i],0))<1e-5,
+  'camera X/Y axes must remain orthogonal; shear is forbidden');
+console.log('Rigid orthographic camera calibration tests passed');
