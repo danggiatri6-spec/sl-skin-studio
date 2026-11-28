@@ -1852,7 +1852,7 @@
         const v = UV_MIN_V + r * dvCell;
         for (let c = 0; c <= cols; c++) {
           const u = UV_MIN_U + c * duCell;
-          const [dx, dy] = evalTps(u, v);
+          const [dx, dy] = EYE_FOCUS_ONLY ? [0, 0] : evalTps(u, v);
           const id = idxOf(c, r);
           gx[id] = sim.a * u - sim.b * v + sim.tx + dx;
           gy[id] = sim.b * u + sim.a * v + sim.ty + dy;
