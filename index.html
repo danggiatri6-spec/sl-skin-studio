@@ -770,7 +770,13 @@
       const out = {};
       const halfDeltaU = (state.noseWidthOffsetPx * 0.5) / TEX_SIZE;
       for (const spec of CONTROL_POINTS_SPEC) {
-        const base = state.targetUvPts[spec.id] || { u: spec.u, v: spec.v };
+        // The eye anchors are not editable photo-fit guesses. They are fixed samples
+        // of the official avatar_head.llm eye-aperture boundary. Letting the user drag
+        // them changes the black aperture itself and was the source of oversized,
+        // pinched and asymmetric eyelid masks. Other facial UV anchors remain editable.
+        const base = spec.group === 'eye'
+          ? { u: spec.u, v: spec.v }
+          : (state.targetUvPts[spec.id] || { u: spec.u, v: spec.v });
         let u = base.u, v = base.v;
         if (spec.id === 'noseL') u = clamp(u - halfDeltaU, 0.36, 0.485);
         if (spec.id === 'noseR') u = clamp(u + halfDeltaU, 0.515, 0.64);
@@ -5002,6 +5008,12 @@
           for (const spec of CONTROL_POINTS_SPEC) {
             const p = uvPts[spec.id];
             if (Math.hypot(pt.x - p.u * TEX_SIZE, pt.y - p.v * TEX_SIZE) <= hitR) {
+              if (spec.group === 'eye') {
+                // Eye points are immutable official-mesh anchors, not freehand handles.
+                e.preventDefault();
+                setStatus('眼部控制点已锁定：严格使用官方 SL 原生头模眼裂 UV 边界');
+                return;
+              }
               state.draggingUvPtId = spec.id;
               e.preventDefault();
               vp.setPointerCapture(e.pointerId);
