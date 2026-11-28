@@ -97,3 +97,80 @@ export function bakeProjectedView({
   }
   return { pixels: out, coverage, alpha, uvDepth, written, rejectedOcclusion, outputSize };
 }
+
+/**
+ * Feather a projected face boundary in UV space without warping the face image.
+ * Alpha is blurred; RGB is extended only from the nearest valid edge texel into
+ * the newly feathered band. This is texture padding, not geometric stretching.
+ */
+export function featherProjectedAlpha({
+  pixels, coverage, alpha, outputSize, radius = 12, blockedMask = null, minAlpha = 0.008
+}) {
+  if (!Number.isInteger(outputSize) || outputSize < 2) throw new Error('Invalid outputSize');
+  const count = outputSize * outputSize;
+  if (!pixels || pixels.length !== count * 4 || !coverage || coverage.length !== count ||
+      !alpha || alpha.length !== count) throw new Error('Projection buffers have inconsistent dimensions');
+  if (blockedMask && blockedMask.length !== count) throw new Error('blockedMask dimensions mismatch');
+  const sigma = Math.max(0.5, Math.min(32, Number(radius) || 0.5));
+  const support = Math.max(1, Math.ceil(sigma * 2.5));
+  const kernel = new Float32Array(support * 2 + 1);
+  let kernelSum = 0;
+  for (let i = -support; i <= support; i++) {
+    const w = Math.exp(-(i * i) / (2 * sigma * sigma));
+    kernel[i + support] = w;
+    kernelSum += w;
+  }
+  for (let i = 0; i < kernel.length; i++) kernel[i] /= kernelSum;
+
+  const horizontal = new Float32Array(count);
+  const feathered = new Float32Array(count);
+  for (let y = 0; y < outputSize; y++) for (let x = 0; x < outputSize; x++) {
+    let sum = 0;
+    for (let k = -support; k <= support; k++) {
+      const xx = x + k;
+      if (xx >= 0 && xx < outputSize) sum += alpha[y * outputSize + xx] * kernel[k + support];
+    }
+    horizontal[y * outputSize + x] = sum;
+  }
+  for (let y = 0; y < outputSize; y++) for (let x = 0; x < outputSize; x++) {
+    let sum = 0;
+    for (let k = -support; k <= support; k++) {
+      const yy = y + k;
+      if (yy >= 0 && yy < outputSize) sum += horizontal[yy * outputSize + x] * kernel[k + support];
+    }
+    const p = y * outputSize + x;
+    feathered[p] = blockedMask && blockedMask[p] > 0.01 ? 0 : Math.max(0, Math.min(1, sum));
+  }
+
+  // Multi-source breadth-first edge extension: fill only texels reached by the
+  // feather band, carrying the nearest valid projected RGB. No source coordinate
+  // is changed and no facial feature is rescaled.
+  const outPixels = new Uint8ClampedArray(pixels);
+  const outCoverage = new Uint8Array(coverage);
+  const queue = new Int32Array(count);
+  let head = 0, tail = 0;
+  for (let p = 0; p < count; p++) {
+    if (coverage[p] && alpha[p] > minAlpha && !(blockedMask && blockedMask[p] > 0.01)) {
+      queue[tail++] = p;
+    }
+  }
+  const dirs = [-outputSize - 1, -outputSize, -outputSize + 1, -1, 1, outputSize - 1, outputSize, outputSize + 1];
+  while (head < tail) {
+    const p = queue[head++];
+    const x = p % outputSize, y = Math.floor(p / outputSize);
+    for (const d of dirs) {
+      const q = p + d;
+      const qx = q % outputSize;
+      if (q < 0 || q >= count || Math.abs(qx - x) > 1 || (d < 0 && q >= p) || (d > 0 && q <= p)) continue;
+      if (outCoverage[q] || feathered[q] <= minAlpha || (blockedMask && blockedMask[q] > 0.01)) continue;
+      const so = p * 4, to = q * 4;
+      outPixels[to] = outPixels[so];
+      outPixels[to + 1] = outPixels[so + 1];
+      outPixels[to + 2] = outPixels[so + 2];
+      outPixels[to + 3] = 255;
+      outCoverage[q] = 1;
+      queue[tail++] = q;
+    }
+  }
+  return { pixels: outPixels, coverage: outCoverage, alpha: feathered, featherRadius: sigma };
+}
