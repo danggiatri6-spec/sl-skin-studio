@@ -30,7 +30,7 @@ jobs:
       - name: Fetch official Second Life classic avatar resources
         run: |
           mkdir -p public/models/secondlife-classic
-          BASE="https://raw.githubusercontent.com/secondlife/viewer/develop/indra/newview/character"
+          BASE="https://raw.githubusercontent.com/secondlife/viewer/cf5868712b8a6cad93f7bdca550206a318f6c7fa/indra/newview/character"
           curl --fail --location --retry 3 "$BASE/avatar_head.llm" -o public/models/secondlife-classic/avatar_head.llm
           curl --fail --location --retry 3 "$BASE/avatar_lad.xml" -o public/models/secondlife-classic/avatar_lad.xml
           curl --fail --location --retry 3 "$BASE/avatar_skeleton.xml" -o public/models/secondlife-classic/avatar_skeleton.xml
