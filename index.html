@@ -4197,15 +4197,52 @@
     }
 
     async function loadCustomHeadTemplate(img, fileName) {
+      if (!img || !Number.isFinite(img.width) || !Number.isFinite(img.height) || img.width < 1 || img.height < 1) {
+        throw new Error('底图解码成功，但图像尺寸无效');
+      }
       const c = makeCanvas(TEX_SIZE, TEX_SIZE);
-      c.getContext('2d').drawImage(img, 0, 0, TEX_SIZE, TEX_SIZE);
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      if (!ctx) throw new Error('浏览器无法创建 SL 底图画布');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+      ctx.drawImage(img, 0, 0, TEX_SIZE, TEX_SIZE);
+
+      // 先提交导入结果并立即更新可见预览；后续照片映射/3D 刷新失败不能撤销底图导入。
       state.customHeadTemplate = c;
-      document.getElementById('templateMetaText').textContent = fileName;
-      setStatus('正在从真实 SL 样板反向锁定 39 个五官 UV 坐标...');
-      // A texture image is appearance only. It must never redefine canonical SL UV landmarks.
-      state.targetUvPts = {};
-      bakeAllTextures();
-      setStatus('已载入底图；五官控制点仍严格使用 SL UV 坐标');
+      state.activeSlot = 'head';
+      state.activeTextureView = 'final';
+      state.hasAiCandidate = false;
+      state.hasAiFinal = false;
+      const meta = document.getElementById('templateMetaText');
+      if (meta) meta.textContent = `${fileName} (${img.width}×${img.height})`;
+      const finalCtx = state.finalTextures.head.getContext('2d');
+      finalCtx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+      finalCtx.drawImage(c, 0, 0);
+      const baseCtx = state.syncedHeadBaseTexture.getContext('2d');
+      baseCtx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+      baseCtx.drawImage(c, 0, 0);
+      const viewSelect = document.getElementById('textureViewSelect');
+      if (viewSelect) viewSelect.value = 'final';
+      const slotSelect = document.getElementById('slotSelect');
+      if (slotSelect) slotSelect.value = 'head';
+      renderMiddleUvPanel();
+      updateThreeHeadTexture();
+      setStatus(`SL Skin 底图已导入并显示：${fileName}（${img.width}×${img.height}）；正在更新照片融合层…`);
+
+      // 底图是外观输入，不修改官方 SL UV 控制点。若已有正面照片，再重算融合结果。
+      if (state.photoPixels && state.photoLandmarks) {
+        try {
+          bakeAllTextures();
+          setStatus(`SL Skin 底图已导入：${fileName}；照片映射已重新计算`);
+        } catch (err) {
+          console.error('底图已导入，但照片融合重算失败:', err);
+          renderMiddleUvPanel();
+          setStatus(`SL Skin 底图已导入并显示；照片融合重算失败：${err?.message || '未知错误'}`);
+        }
+      } else {
+        setStatus(`SL Skin 底图已导入并显示：${fileName}`);
+      }
     }
 
     function bindEvents() {
