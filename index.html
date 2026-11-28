@@ -3920,9 +3920,8 @@
         });
       });
 
-      // One authoritative eye aperture path, sourced from official classic avatar mesh boundaries.
-      // The official 9-vertex contour is Chaikin-smoothed twice; the result remains inside the
-      // anchor envelope and is exactly mirrored. Landmark edits deform the contour without overshoot.
+      // One authoritative eye aperture path. Each eye now has separate upper- and lower-lid
+      // anchors; Catmull-Rom smoothing follows those eight landmarks without pixel patching.
       function traceEyeOpeningPath(ctx, uvPts = getEffectiveUvPts()) {
         drawClassicEyeAperturePath(ctx, TEX_SIZE, uvPts, 2);
       }
