@@ -2496,51 +2496,62 @@
       }
     }
 
-    // Module-scope eye-aperture helpers: bakeAllTextures calls these.
-    // Centripetal Catmull-Rom converted to cubic Bezier. The curve passes through
-    // every UV landmark exactly; tangent handles are length-limited, not axis-clamped.
+    // UV eye-aperture geometry: shape-preserving PCHIP interpolation.
+    // Each lid is x-monotone and cannot overshoot the y-range of adjacent UV anchors.
     function traceEyeOpeningPath(ctx, uvPts) {
-      const point = id => {
-        const p = uvPts?.[id];
-        if (!p || !Number.isFinite(p.u) || !Number.isFinite(p.v)) throw new Error('缺少眼裂 UV 控制点：' + id);
-        return { x: p.u * TEX_SIZE, y: p.v * TEX_SIZE };
+      const point=id=>{
+        const p=uvPts?.[id];
+        if(!p||!Number.isFinite(p.u)||!Number.isFinite(p.v)) throw new Error('缺少眼裂 UV 控制点：'+id);
+        return {x:p.u*TEX_SIZE,y:p.v*TEX_SIZE};
       };
-      const curveThrough = (pts, moveToStart = true) => {
-        if (pts.length < 2) throw new Error('眼裂曲线控制点不足');
-        if (moveToStart) ctx.moveTo(pts[0].x, pts[0].y);
-        const dist = (a,b) => Math.hypot(b.x-a.x,b.y-a.y);
-        const knot = (a,b) => Math.max(1e-4, Math.sqrt(dist(a,b)));
-        for (let i=0;i<pts.length-1;i++) {
-          const p0=pts[Math.max(0,i-1)], p1=pts[i], p2=pts[i+1], p3=pts[Math.min(pts.length-1,i+2)];
-          const t0=knot(p0,p1), t1=knot(p1,p2), t2=knot(p2,p3);
-          const d01=t0+t1, d12=t1+t2;
-          const m1x=((p1.x-p0.x)/t0-(p2.x-p0.x)/d01+(p2.x-p1.x)/t1)*t1;
-          const m1y=((p1.y-p0.y)/t0-(p2.y-p0.y)/d01+(p2.y-p1.y)/t1)*t1;
-          const m2x=((p2.x-p1.x)/t1-(p3.x-p1.x)/d12+(p3.x-p2.x)/t2)*t1;
-          const m2y=((p2.y-p1.y)/t1-(p3.y-p1.y)/d12+(p3.y-p2.y)/t2)*t1;
-          const maxHandle=dist(p1,p2)*0.42;
-          const handle=(x,y,sign,origin)=>{
-            let dx=sign*x/3,dy=sign*y/3,len=Math.hypot(dx,dy);
-            if(len>maxHandle&&len>1e-8){dx*=maxHandle/len;dy*=maxHandle/len;}
-            return {x:origin.x+dx,y:origin.y+dy};
+      const tracePchip=(pts,reverse=false,move=true)=>{
+        if(pts.length<2) throw new Error('眼裂曲线控制点不足');
+        for(let i=1;i<pts.length;i++) if(!(pts[i].x>pts[i-1].x)) throw new Error('眼睑 UV 控制点必须按横坐标严格递增');
+        const n=pts.length,h=[],d=[],m=new Array(n).fill(0);
+        for(let i=0;i<n-1;i++){h[i]=pts[i+1].x-pts[i].x;d[i]=(pts[i+1].y-pts[i].y)/h[i];}
+        if(n===2){m[0]=m[1]=d[0];}
+        else{
+          for(let i=1;i<n-1;i++){
+            if(d[i-1]*d[i]<=0){m[i]=0;continue;}
+            const w1=2*h[i]+h[i-1],w2=h[i]+2*h[i-1];
+            m[i]=(w1+w2)/(w1/d[i-1]+w2/d[i]);
+          }
+          const endpoint=(h0,h1,d0,d1)=>{
+            let v=((2*h0+h1)*d0-h0*d1)/(h0+h1);
+            if(v*d0<=0) v=0;
+            else if(d0*d1<0&&Math.abs(v)>Math.abs(3*d0)) v=3*d0;
+            return v;
           };
-          const c1=handle(m1x,m1y,1,p1),c2=handle(m2x,m2y,-1,p2);
-          ctx.bezierCurveTo(c1.x,c1.y,c2.x,c2.y,p2.x,p2.y);
+          m[0]=endpoint(h[0],h[1],d[0],d[1]);
+          m[n-1]=endpoint(h[n-2],h[n-3],d[n-2],d[n-3]);
+        }
+        const start=reverse?n-1:0;
+        if(move) ctx.moveTo(pts[start].x,pts[start].y);
+        for(let step=0;step<n-1;step++){
+          const i=reverse?n-2-step:step,j=i+1;
+          const x0=pts[i].x,x1=pts[j].x,dx=h[i];
+          const c1={x:x0+dx/3,y:pts[i].y+m[i]*dx/3};
+          const c2={x:x1-dx/3,y:pts[j].y-m[j]*dx/3};
+          if(reverse) ctx.bezierCurveTo(c2.x,c2.y,c1.x,c1.y,pts[i].x,pts[i].y);
+          else ctx.bezierCurveTo(c1.x,c1.y,c2.x,c2.y,pts[j].x,pts[j].y);
         }
       };
       const drawEye=(upperIds,lowerIds)=>{
         const upper=upperIds.map(point),lower=lowerIds.map(point);
-        curveThrough(upper);
-        // Continue from the inner corner along the lower lid back to the outer corner.
-        curveThrough(lower, false);
+        // Upper lid travels outer-to-inner; lower lid returns inner-to-outer.
+        tracePchip(upper,false,true);
+        tracePchip(lower,true,false);
         ctx.closePath();
       };
       ctx.beginPath();
-      drawEye(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI'],['eyeLI','eyeLB','eyeLO']);
-      drawEye(['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO'],['eyeRO','eyeRB','eyeRI']);
+      drawEye(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI'],['eyeLO','eyeLB','eyeLI']);
+      drawEye(['eyeRI','eyeRT1','eyeRT2','eyeRO'].length===4
+        ? ['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO']
+        : ['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO'],
+        ['eyeRO','eyeRB','eyeRI']);
     }
 
-    function buildEyeOpeningMask(uvPts = getEffectiveUvPts()) {
+    function buildEyeOpeningMask(uvPts=getEffectiveUvPts()){
       const canvas=makeCanvas(TEX_SIZE,TEX_SIZE);
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
       ctx.clearRect(0,0,TEX_SIZE,TEX_SIZE);
@@ -2549,7 +2560,8 @@
       ctx.fill();
       const rgba=ctx.getImageData(0,0,TEX_SIZE,TEX_SIZE).data;
       const mask=new Uint8Array(TEX_SIZE*TEX_SIZE);
-      for(let p=0;p<mask.length;p++) if(rgba[p*4+3]>127) mask[p]=1;
+      // Sample pixel centers and discard antialias fringe: aperture never grows past its UV curve.
+      for(let p=0;p<mask.length;p++) if(rgba[p*4+3]>=250) mask[p]=1;
       return mask;
     }
 
@@ -4735,7 +4747,14 @@
         const prompt = [
           'SL SKIN STUDIO — FRONT PHOTO TO CLASSIC AVATAR UV SKIN',
           '',
-          'INPUT: Use the accompanying single frontal face photo as the only identity, facial-feature and skin-color reference.',
+          'INPUT: Use the accompanying face photo as the only identity, facial-feature and skin-color reference.',
+          '',
+          'MANDATORY FRONTAL ALIGNMENT BEFORE UV UNWRAPPING:',
+          '- First correct mild camera/pose misalignment so the face is genuinely centered and front-facing, then unwrap it. Correct small head roll (tilted pupil line), mild yaw (one side appearing closer/larger), and mild pitch (face looking slightly up or down).',
+          '- Align the pupil centers to a level horizontal reference; align the nose bridge, nose tip, philtrum and chin center to one coherent vertical facial midline. Center that midline in the frontal face area before UV placement.',
+          '- Correct perspective imbalance only as much as needed for a natural straight-on view. Keep the original interocular distance, eye size, nose width, mouth width, face length and jaw proportions.',
+          '- Preserve genuine left-right anatomical asymmetry. Do NOT mirror one half, force perfect symmetry, reshape features, or invent hidden anatomy. If a side is partly occluded, extend it conservatively from visible evidence rather than hallucinating details.',
+          '- This is geometric pose/alignment correction, NOT beautification or facial slimming. Do not crop away facial regions or stretch the face non-uniformly.',
           '',
           'TASK — SIMPLE TEXTURE CLEANUP AND UNWRAPPING ONLY:',
           'Convert the frontal face reference into a flat, continuous 1024 × 1024 classic Second Life / OpenSim system-avatar HEAD skin UV texture. Unwrap the visible facial skin onto the supplied classic head UV landmark layout. This is a texture atlas, never a portrait, 3D render, face cutout or silhouette.',
