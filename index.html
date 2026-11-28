@@ -1552,6 +1552,12 @@
         // FaceMesh 负责限制脸部区域，语义模型负责排除头发/背景/衣物；两者取交集。
         maskFloat[i] = geometricAlpha * semanticAlpha;
       }
+      if (state.photoMaskEdits && state.photoMaskEdits.length === maskFloat.length) {
+        for (let i = 0; i < maskFloat.length; i++) {
+          if (state.photoMaskEdits[i] < 0) maskFloat[i] = 0;
+          else if (state.photoMaskEdits[i] > 0) maskFloat[i] = 1;
+        }
+      }
       state.photoFaceMaskCanvas = softCanvas;
       state.photoFaceMaskData = maskFloat;
     }
@@ -3843,6 +3849,7 @@
       ctx.drawImage(img, 0, 0, w, h);
 
       state.photoCanvas = c;
+      state.photoMaskEdits = new Int8Array(w * h);
       state.photoAnalysisCanvases = {};
       const metricsEl=document.getElementById('faceGeometryMetrics'); if(metricsEl)metricsEl.textContent='正在检测面部关键点…';
       state.photoW = w;
