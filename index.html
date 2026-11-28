@@ -466,8 +466,14 @@
     // 1. 常量配置与工具函数
     // =========================================================================
     const TEX_SIZE = 1024;
-    const GRID_COLS = 40;
-    const GRID_ROWS = 28;
+    // Eye UV is only ~10 texels tall. A dense grid is required to represent
+    // the eight upper/lower-lid anchors without collapsing them into one cell.
+    const GRID_COLS = 160;
+    const GRID_ROWS = 224;
+    const EYE_FOCUS_ONLY = true;
+    const ACTIVE_CONTROL_SPECS = EYE_FOCUS_ONLY
+      ? CONTROL_POINTS_SPEC.filter(spec => spec.group === 'eye')
+      : CONTROL_POINTS_SPEC;
     const UV_MIN_U = 0.01;
     const UV_MAX_U = 0.99;
     const UV_MIN_V = 0.01;
@@ -561,12 +567,28 @@
       ctx.fillStyle = '#fff';
       ctx.fill();
       const rgba = ctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE).data;
-      // Preserve Canvas antialias coverage instead of thresholding to a binary mask.
       const mask = new Float32Array(TEX_SIZE * TEX_SIZE);
+      for (let p = 0; p < mask.length; p++) mask[p] = rgba[p * 4 + 3] / 255;
+      return mask;
+    }
+
+    // A bounded work area around both official eye apertures. The photo bake is
+    // intentionally restricted to this region while eye alignment is calibrated.
+    function buildEyeFocusPatchMask(uvPts = getEffectiveUvPts(), marginPx = 30) {
+      const canvas = makeCanvas(TEX_SIZE, TEX_SIZE);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      drawClassicEyeAperturePath(ctx, TEX_SIZE, uvPts, 2);
+      ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = marginPx * 2;
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
+      const rgba = ctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE).data;
+      const mask = new Float32Array(TEX_SIZE * TEX_SIZE);
+      let coveredPixels = 0;
       for (let p = 0; p < mask.length; p++) {
         mask[p] = rgba[p * 4 + 3] / 255;
+        if (mask[p] > 0.01) coveredPixels++;
       }
-      return mask;
+      return { mask, coveredPixels };
     }
 
     function clamp(v, lo, hi) {
@@ -1801,7 +1823,7 @@
       const idxOf = (c, r) => r * (cols + 1) + c;
 
       const uvPts = getEffectiveUvPts();
-      const pairs = CONTROL_POINTS_SPEC.map(s => ({
+      const pairs = ACTIVE_CONTROL_SPECS.map(s => ({
         id: s.id,
         group: s.group,
         u: uvPts[s.id].u,
@@ -1984,7 +2006,7 @@
 
       // 3b) 全部五官控制点硬锚定：眼、眉、鼻、唇与面部轮廓统一约束。
       // 主迭代仍负责整体平滑/保形；此处解离散高斯基函数残差，使最终双线性采样位置精确命中锚点。
-      const anchorSpecs = CONTROL_POINTS_SPEC.filter(spec =>
+      const anchorSpecs = ACTIVE_CONTROL_SPECS.filter(spec =>
         uvPts[spec.id] && state.photoControlPts[spec.id] &&
         Number.isFinite(uvPts[spec.id].u) && Number.isFinite(uvPts[spec.id].v) &&
         Number.isFinite(state.photoControlPts[spec.id].x) && Number.isFinite(state.photoControlPts[spec.id].y)
@@ -2019,7 +2041,7 @@
         return m.map(row=>row[n]);
       };
       const anchorSigma = group =>
-        group==='eye'?0.024:group==='nose'?0.030:group==='mouth'?0.025:group==='brow'?0.026:0.040;
+        group==='eye'?0.0065:group==='nose'?0.030:group==='mouth'?0.025:group==='brow'?0.026:0.040;
       const anchorBasis=anchors.map(anchor=>{
         const field=new Float64Array(numV),sigma=anchorSigma(anchor.group);
         for(let r=0;r<=rows;r++){
@@ -2062,10 +2084,10 @@
         return {id:anchor.id,group:anchor.group,errorPx:Math.hypot(current[0]-anchor.target.x,current[1]-anchor.target.y)};
       });
       state.landmarkAnchorMetrics={
-        count:anchorErrors.length,expected:CONTROL_POINTS_SPEC.length,
+        count:anchorErrors.length,expected:ACTIVE_CONTROL_SPECS.length,
         maxErrorPx:anchorErrors.length?Math.max(...anchorErrors.map(p=>p.errorPx)):null,
         points:anchorErrors,
-        constraintsSatisfied:anchorErrors.length===CONTROL_POINTS_SPEC.length&&anchorErrors.every(p=>p.errorPx<0.05)
+        constraintsSatisfied:anchorErrors.length===ACTIVE_CONTROL_SPECS.length&&anchorErrors.every(p=>p.errorPx<0.05)
       };
       console.info('All facial landmark hard-anchor residual before fold safety:',state.landmarkAnchorMetrics);
 
@@ -2129,11 +2151,11 @@
       });
       const finalOrientation=inspectGridOrientation(acceptedCandidate);
       state.landmarkAnchorMetrics={
-        count:anchorErrors.length,expected:CONTROL_POINTS_SPEC.length,
+        count:anchorErrors.length,expected:ACTIVE_CONTROL_SPECS.length,
         maxErrorPx:anchorErrors.length?Math.max(...anchorErrors.map(x=>x.errorPx)):null,
         points:anchorErrors,
         foldSafeBlend:acceptedWarpBlend,
-        constraintsSatisfied:anchorErrors.length===CONTROL_POINTS_SPEC.length &&
+        constraintsSatisfied:anchorErrors.length===ACTIVE_CONTROL_SPECS.length &&
           anchorErrors.every(x=>x.errorPx<0.05),
         foldFree:finalOrientation.valid,
         minJacobianDet:finalOrientation.minDet,
@@ -2150,7 +2172,7 @@
         const foldOk=!!state.landmarkAnchorMetrics.foldFree;
         const statusClass=anchorOk&&foldOk?'text-emerald-300':(!anchorOk?'text-rose-300':'text-amber-300');
         const statusText=anchorOk&&foldOk?'硬约束通过':(!anchorOk?'硬约束未满足':'控制点通过但网格有折叠');
-        eyeMetricEl.insertAdjacentHTML('beforeend','<div class="'+statusClass+' pt-1">全部五官 UV 锚点：'+state.landmarkAnchorMetrics.count+'/12 · 最大误差 '+errText+' · '+statusText+' · 折叠安全系数 '+acceptedWarpBlend.toFixed(3)+'</div>');
+        eyeMetricEl.insertAdjacentHTML('beforeend','<div class="'+statusClass+' pt-1">眼部 UV 锚点：'+state.landmarkAnchorMetrics.count+'/'+ACTIVE_CONTROL_SPECS.length+' · 最大误差 '+errText+' · '+statusText+' · 折叠安全系数 '+acceptedWarpBlend.toFixed(3)+' · 网格 '+GRID_COLS+'×'+GRID_ROWS+'</div>');
       }
 
       state.gridX = gx;
@@ -2719,6 +2741,8 @@
 
       // One authoritative aperture mask drives both black fill and optional eye-slit darkening.
       const eyeOpeningMask = buildClassicEyeOpeningMask(uvPts);
+      const eyeFocusPatch = EYE_FOCUS_ONLY ? buildEyeFocusPatchMask(uvPts, 30) : null;
+      const eyeFocusMask = eyeFocusPatch?.mask || null;
       for (let py = yStart; py < yEnd; py++) {
         const v = (py + 0.5) / TEX_SIZE;
         const fr = clamp((v - UV_MIN_V) / dvCell, 0, rows - 1e-4);
@@ -2755,7 +2779,8 @@
           if (photoMaskAlpha > 0.02) bakeDiag.maskHits++;
           // Exclude only the target UV eye-aperture mask; do not warp the eye region twice.
           const apertureCoverage = eyeOpeningMask[pIdx];
-          const alpha = photoMaskAlpha * vSafe * (1 - apertureCoverage);
+          const eyeFocusCoverage = eyeFocusMask ? eyeFocusMask[pIdx] : 1;
+          const alpha = photoMaskAlpha * vSafe * (1 - apertureCoverage) * eyeFocusCoverage;
           if (alpha > 0.02) bakeDiag.mappedPixels++;
           uvMask[pIdx] = alpha;
 
@@ -2854,7 +2879,7 @@
         reason: 'Native SL mesh projection has not yet succeeded',
         legacyWarpPixelsDiscarded
       };
-      if (state.nativeHeadMesh && state.nativeHeadUvBindings && state.photoFaceMaskData) {
+      if (!EYE_FOCUS_ONLY && state.nativeHeadMesh && state.nativeHeadUvBindings && state.photoFaceMaskData) {
         try {
           const mesh = state.nativeHeadMesh;
           const boundCount = Object.values(state.nativeHeadUvBindings).filter(b => b.found).length;
@@ -2981,6 +3006,9 @@
       state.photoBakeDiagnostics = {
         ...bakeDiag,
         maskReady: !!state.photoFaceMaskData,
+        focusMode: EYE_FOCUS_ONLY ? 'eyes-only' : 'full-face',
+        eyePatchPixels: eyeFocusPatch?.coveredPixels || 0,
+        activeAnchorCount: ACTIVE_CONTROL_SPECS.length,
         landmarks: state.photoLandmarksSource,
         cameraProjection: state.cameraProjectionDiagnostics
       };
