@@ -2096,11 +2096,8 @@
       };
       console.info('All facial landmark hard-anchor residual before fold safety:',state.landmarkAnchorMetrics);
 
-      // 3c) Fold safety must NOT scale away the eye hard constraints.
-      // For every backtracking candidate, blend the global field toward the
-      // similarity map, then re-solve the eye residuals on that candidate field.
-      // The accepted grid therefore satisfies both positive orientation and
-      // the same bilinear UV-anchor equations used by the inverse sampler.
+      // 3c) Fold safety must NOT scale away any facial landmark hard constraint.
+      // Every backtracking candidate re-solves the complete landmark residual system.
       // 每次防折叠回溯都重新施加全部五官硬锚点，不能再只锁双眼。
       const buildAnchoredCandidate = blend => {
         const cx=new Float64Array(numV),cy=new Float64Array(numV);
@@ -2139,9 +2136,9 @@
         if(best){
           acceptedCandidate=best;
         }else{
-          // No fold-free field can satisfy all current eye anchors. Keep the
+          // No fold-free field can satisfy all current landmarks. Keep the
           // constrained field and report the fold conflict; never silently
-          // relax the eye landmarks to make the diagnostic look green.
+          // relax facial landmarks to make the diagnostic look green.
           console.error('五官硬锚点与无折叠条件冲突：保留硬锚点，不再缩放控制点变形。');
         }
       }
@@ -2151,7 +2148,7 @@
         return {id:a.id,errorPx:Math.hypot(cur[0]-a.target.x,cur[1]-a.target.y)};
       });
       state.landmarkAnchorMetrics={
-        count:anchorErrors.length,
+        count:anchorErrors.length,expected:CONTROL_POINTS_SPEC.length,
         maxErrorPx:anchorErrors.length?Math.max(...anchorErrors.map(x=>x.errorPx)):null,
         points:anchorErrors,
         foldSafeBlend:acceptedWarpBlend,
@@ -2159,7 +2156,7 @@
           anchorErrors.every(x=>x.errorPx<0.05),
         foldFree:candidateHasPositiveOrientation(acceptedCandidate)
       };
-      console.info('SL eye UV constrained-grid residual after fold safety:',state.landmarkAnchorMetrics);
+      console.info('SL all-feature UV constrained-grid residual after fold safety:',state.landmarkAnchorMetrics);
 
       const eyeMetricEl=document.getElementById('controlPointPixelMetrics');
       if(eyeMetricEl){
