@@ -437,21 +437,21 @@
       <div class="shrink-0 px-3 py-2 border-b border-slate-800 flex items-center justify-between gap-2">
         <div class="text-xs font-semibold text-slate-200">3D 真实模型预览</div>
         <div class="flex items-center gap-1.5">
-          <button id="retryRuth2Btn" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-emerald-300 cursor-pointer">
-            拉取 Ruth2
+          <button id="retryNativeHeadBtn" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-emerald-300 cursor-pointer">
+            加载原生 SL 头模
           </button>
           <label class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-sky-300 cursor-pointer">
             导入模型
-            <input id="modelFileInput" type="file" accept=".dae,.glb,.gltf,.obj" class="hidden" />
+            <input id="modelFileInput" type="file" accept=".llm,.dae,.glb,.gltf,.obj" class="hidden" />
           </label>
         </div>
       </div>
 
       <div id="threeContainer" class="flex-1 min-h-0 relative bg-slate-950 overflow-hidden">
         <div id="threePlaceholder" class="absolute inset-0 flex flex-col items-center justify-center p-4 text-center pointer-events-none z-10">
-          <div class="text-xs font-semibold text-slate-300 mb-1">正在拉取真实 Ruth2 头部网格...</div>
+          <div class="text-xs font-semibold text-slate-300 mb-1">正在加载 Second Life 原生经典头部网格...</div>
           <div id="threeStatusText" class="text-[10px] text-slate-400 leading-relaxed max-w-[240px]">
-            若当前预览环境限制外网，请点击右上角或直接拖放本地 <span class="text-sky-300">.dae / .glb / .obj</span> 真实 SL 头部模型即可实时预览换肤效果。
+            内置模型为 Linden Lab Viewer 的 avatar_head.llm（经典原生 Avatar）。也可导入 .llm / .dae / .glb / .obj。
           </div>
         </div>
       </div>
@@ -3536,40 +3536,100 @@
       }
     }
 
-    async function tryAutoLoadRuth2Head() {
-      const loader = new ColladaLoader();
+    // Linden Binary Mesh 1.0 reader.
+    // Reads the official classic avatar base geometry (vertices, normals, binormals, UVs and faces).
+    // Morph payloads remain in avatar_head.llm and avatar_lad.xml; this preview stage intentionally
+    // loads the neutral base mesh only and does not pretend to apply shape sliders yet.
+    function parseLindenBinaryMesh(buffer) {
+      const view = new DataView(buffer);
+      const bytes = new Uint8Array(buffer, 0, Math.min(24, buffer.byteLength));
+      const header = new TextDecoder('ascii').decode(bytes).replace(/\\0+$/g, '');
+      if (!header.startsWith('Linden Binary Mesh 1.0')) {
+        throw new Error('不是 Linden Binary Mesh 1.0 文件');
+      }
+      let o = 24;
+      const u8 = () => { if (o + 1 > view.byteLength) throw new Error('LLM 文件意外结束'); return view.getUint8(o++); };
+      const u16 = () => { if (o + 2 > view.byteLength) throw new Error('LLM 文件意外结束'); const v=view.getUint16(o,true); o+=2; return v; };
+      const f32 = () => { if (o + 4 > view.byteLength) throw new Error('LLM 文件意外结束'); const v=view.getFloat32(o,true); o+=4; return v; };
+      const readVec3Array = n => {
+        const a = new Float32Array(n * 3);
+        for (let i=0;i<a.length;i++) a[i]=f32();
+        return a;
+      };
+      const hasWeights = u8() > 0;
+      const hasDetailTexCoords = u8() > 0;
+      const position = [f32(),f32(),f32()];
+      const rotation = [f32(),f32(),f32()];
+      const rotationOrder = u8(); // Viewer currently forces this to order 0 when loading.
+      const scale = [f32(),f32(),f32()];
+      const vertexCount = u16();
+      if (!vertexCount || vertexCount > 65535) throw new Error('LLM 顶点数量无效');
+      const positions = readVec3Array(vertexCount);
+      const normals = readVec3Array(vertexCount);
+      const binormals = readVec3Array(vertexCount);
+      const uvs = new Float32Array(vertexCount * 2);
+      for (let i=0;i<uvs.length;i++) uvs[i]=f32();
+      if (hasDetailTexCoords) for (let i=0;i<vertexCount*2;i++) f32();
+      if (hasWeights) for (let i=0;i<vertexCount;i++) f32();
+      const faceCount = u16();
+      if (!faceCount || faceCount > 65535) throw new Error('LLM 面数量无效');
+      const indices = new Uint16Array(faceCount * 3);
+      for (let i=0;i<indices.length;i++) indices[i]=u16();
+      for (let i=0;i<indices.length;i++) {
+        if (indices[i] >= vertexCount) throw new Error('LLM 三角面索引超出顶点范围');
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions,3));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(normals,3));
+      geometry.setAttribute('uv', new THREE.BufferAttribute(uvs,2));
+      geometry.setIndex(new THREE.BufferAttribute(indices,1));
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+      const material = new THREE.MeshStandardMaterial({
+        color: 0xffffff, roughness: 0.56, metalness: 0.02,
+        side: THREE.DoubleSide
+      });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = 'SecondLifeClassicAvatarHead';
+      mesh.position.set(position[0],position[1],position[2]);
+      mesh.rotation.set(rotation[0],rotation[1],rotation[2],'XYZ');
+      mesh.scale.set(scale[0],scale[1],scale[2]);
+      mesh.userData.llm = {
+        format:'Linden Binary Mesh 1.0', vertexCount, faceCount,
+        hasWeights, hasDetailTexCoords, rotationOrder,
+        hasMorphPayload:true, morphApplied:false
+      };
+      return mesh;
+    }
+
+    async function tryAutoLoadNativeHead() {
       const statusEl = document.getElementById('threeStatusText');
       const placeholderEl = document.getElementById('threePlaceholder');
       placeholderEl.classList.remove('hidden');
-
-      for (let i = 0; i < AUTO_MODEL_MIRRORS.length; i++) {
-        const url = AUTO_MODEL_MIRRORS[i];
-        try {
-          statusEl.textContent = `正在从镜像 ${i + 1}/${AUTO_MODEL_MIRRORS.length} 拉取 Ruth2v4HeadDraft09.dae...`;
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 10000);
-          const resp = await fetch(url, { mode: 'cors', signal: controller.signal });
-          clearTimeout(timer);
-          if (!resp.ok) continue;
-          const text = await resp.text();
-          if (!text || !text.includes('<COLLADA')) continue;
-          const parsed = loader.parse(text, '');
-          mountReal3DModel(parsed.scene, 'Ruth2v4HeadDraft09');
-          setStatus('已自动加载真实 Ruth2 头部网格');
-          return;
-        } catch (err) {
-          console.info(`镜像 ${i + 1} 拉取跳过:`, url);
-        }
+      statusEl.textContent = '正在读取内置的 Linden Lab 经典 Avatar 头部模型...';
+      try {
+        const response = await fetch('./public/models/secondlife-classic/avatar_head.llm', {cache:'no-cache'});
+        if (!response.ok) throw new Error('模型资源尚未部署（HTTP ' + response.status + '）');
+        const buffer = await response.arrayBuffer();
+        const head = parseLindenBinaryMesh(buffer);
+        mountReal3DModel(head, 'Second Life Classic avatar_head.llm');
+        const info = head.userData.llm;
+        document.getElementById('modelInfoText').textContent =
+          'Second Life Classic · ' + info.vertexCount + ' vertices / ' + info.faceCount + ' faces';
+        statusEl.textContent = '已加载官方经典原生头模基础网格；当前为 neutral base，Morph 滑块尚未应用。';
+        setStatus('已加载 Second Life 原生经典头模');
+      } catch (err) {
+        console.error('原生 LLM 头模加载失败:',err);
+        statusEl.textContent = '原生头模加载失败：' + err.message + '。请稍后重新部署，或导入本地 avatar_head.llm。';
+        setStatus('原生 SL 头模加载失败');
       }
-      statusEl.innerHTML =
-        '当前预览环境可能限制外网访问 GitHub/CDN，无法拉取 Ruth2。请点击上方 <span class="text-sky-300">导入模型</span> 或直接拖入本地 <span class="text-emerald-300">.dae / .glb / .obj</span> 文件。';
     }
 
     async function handleLocalModelFile(file) {
       const ext = file.name.split('.').pop().toLowerCase();
       setStatus(`正在加载模型 ${file.name}...`);
       try {
-        if (ext === 'dae') {
+        if (ext === 'llm') {\n          const buffer = await file.arrayBuffer();\n          mountReal3DModel(parseLindenBinaryMesh(buffer), file.name);\n        } else if (ext === 'dae') {
           const text = await file.text();
           const parsed = new ColladaLoader().parse(text, '');
           mountReal3DModel(parsed.scene, file.name);
@@ -3679,7 +3739,7 @@
       });
 
       // 3) 模型上传、拖放与 Ruth2 重试
-      document.getElementById('retryRuth2Btn').addEventListener('click', tryAutoLoadRuth2Head);
+      document.getElementById('retryNativeHeadBtn').addEventListener('click', tryAutoLoadNativeHead);
       document.getElementById('modelFileInput').addEventListener('change', e => {
         if (e.target.files[0]) handleLocalModelFile(e.target.files[0]);
       });
@@ -4252,7 +4312,7 @@
       bakeAllTextures();
 
       await initMediaPipe();
-      tryAutoLoadRuth2Head();
+      tryAutoLoadNativeHead();
     }
 
     bootstrap();
