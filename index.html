@@ -795,7 +795,7 @@
       if (!state.nativeHeadMesh) {
         if (!state.nativeHeadMeshPromise) {
           state.nativeHeadMeshPromise = (async () => {
-            const sourceUrl = 'https://raw.githubusercontent.com/secondlife/viewer/cf5868712b8a6cad93f7bdca550206a318f6c7fa/indra/newview/character/avatar_head.llm';
+            const sourceUrl = './public/models/secondlife-classic/avatar_head.llm';
             const response = await fetch(sourceUrl, { cache: 'force-cache' });
             if (!response.ok) throw new Error(`官方 SL 头模下载失败：HTTP ${response.status}`);
             state.nativeHeadMesh = parseLindenMesh(await response.arrayBuffer());
