@@ -322,9 +322,20 @@ export function solveArapGridPatch({
   const solved=solveBilinearConstrainedArap({vertices,referenceVertices,triangles,anchors:constraints,boundary,iterations});
   const outX=new Float32Array(gridX),outY=new Float32Array(gridY);
   for(let i=0;i<globalIds.length;i++){outX[globalIds[i]]=solved.vertices[i][0];outY[globalIds[i]]=solved.vertices[i][1];}
+  // Re-measure after Float32 storage using exactly the bilinear sampler used by the UI.
+  const anchorResults=valid.map(a=>{
+    const fc=Math.max(0,Math.min(gridCols-1e-8,(a.u-uvMinU)/du));
+    const fr=Math.max(0,Math.min(gridRows-1e-8,(a.v-uvMinV)/dv));
+    const col=Math.floor(fc),r=Math.floor(fr),tx=fc-col,ty=fr-r;
+    const ids=[r*(gridCols+1)+col,r*(gridCols+1)+col+1,(r+1)*(gridCols+1)+col,(r+1)*(gridCols+1)+col+1];
+    const w=[(1-tx)*(1-ty),tx*(1-ty),(1-tx)*ty,tx*ty];
+    const x=ids.reduce((sum,id,k)=>sum+outX[id]*w[k],0),y=ids.reduce((sum,id,k)=>sum+outY[id]*w[k],0);
+    return {id:a.id,errorPx:Math.hypot(x-a.x,y-a.y),mapped:{x,y},target:[a.x,a.y]};
+  });
+  const maxAnchorErrorPx=Math.max(0,...anchorResults.map(a=>a.errorPx));
   return {
     gridX:outX,gridY:outY,patch:{c0,c1,r0,r1,width,height},
-    anchorResults:solved.residuals,flippedTriangles:solved.flippedTriangles,
-    maxAnchorErrorPx:solved.maxAnchorErrorPx,foldFree:solved.foldFree
+    anchorResults,flippedTriangles:solved.flippedTriangles,
+    maxAnchorErrorPx,foldFree:solved.foldFree
   };
 }
