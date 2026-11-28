@@ -4044,8 +4044,9 @@
       const featureKeep = (u, v) => {
         let keep = 0;
         for (const e of [
-          { c: eyeL, rx: eyeLW * 0.72, ry: eyeLH * 1.55 },
-          { c: eyeR, rx: eyeRW * 0.72, ry: eyeRH * 1.55 },
+          // 眼球与睑缘保护范围收窄到眼裂本身，避免把下方眼袋/泪沟区域一起锁死。
+          { c: eyeL, rx: eyeLW * 0.66, ry: eyeLH * 0.78 },
+          { c: eyeR, rx: eyeRW * 0.66, ry: eyeRH * 0.78 },
           { c: noseCenter, rx: Math.max(0.030, Math.abs((pt('noseR')?.u || .565) - (pt('noseL')?.u || .435)) * .58), ry: Math.max(.060, Math.abs((pt('noseTip')?.v || .318) - (pt('noseBridge')?.v || .215)) * .72) },
           { c: mouthCenter, rx: Math.max(.075, Math.abs((pt('mouthR')?.u || .59) - (pt('mouthL')?.u || .41)) * .68), ry: Math.max(.042, Math.abs((pt('mouthB')?.v || .444) - (pt('mouthT')?.v || .385)) * 1.65) },
           { c: browCenter, rx: .145, ry: .040 }
