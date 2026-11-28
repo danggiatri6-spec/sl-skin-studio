@@ -3596,6 +3596,66 @@
         }
       }
 
+      // Extract true open boundary loops after 3D seam welding.
+      // UV seam duplicates share the same welded 3D vertex keys, so they are not
+      // falsely reported as holes. Each one-face edge belongs to a real open boundary.
+      const boundaryEdges=[];
+      const boundaryAdj=new Map();
+      for (const [edgeKey,faces] of edgeFaces.entries()) {
+        if (faces.length!==1) continue;
+        const face=faces[0];
+        const edgeIndex=boundaryEdges.length;
+        boundaryEdges.push({
+          edgeKey,
+          aKey:face.aKey,bKey:face.bKey,
+          aUv:face.aUv,bUv:face.bUv,
+          triangle:face.triangle
+        });
+        for (const key of [face.aKey,face.bKey]) {
+          let list=boundaryAdj.get(key);
+          if(!list){list=[];boundaryAdj.set(key,list);}
+          list.push(edgeIndex);
+        }
+      }
+      const visitedBoundary=new Uint8Array(boundaryEdges.length);
+      const boundaryLoops=[];
+      for(let seed=0;seed<boundaryEdges.length;seed++){
+        if(visitedBoundary[seed])continue;
+        const first=boundaryEdges[seed];
+        const loop=[];
+        let edgeId=seed,currentKey=first.aKey,startKey=first.aKey,closed=false,guard=0;
+        while(guard++<=boundaryEdges.length+2){
+          const edge=boundaryEdges[edgeId];
+          if(visitedBoundary[edgeId])break;
+          visitedBoundary[edgeId]=1;
+          const forward=edge.aKey===currentKey;
+          const fromUv=forward?edge.aUv:edge.bUv;
+          const toUv=forward?edge.bUv:edge.aUv;
+          const nextKey=forward?edge.bKey:edge.aKey;
+          loop.push({fromKey:currentKey,toKey:nextKey,a:[...fromUv],b:[...toUv],triangle:edge.triangle});
+          currentKey=nextKey;
+          if(currentKey===startKey){closed=true;break;}
+          const candidates=(boundaryAdj.get(currentKey)||[]).filter(id=>!visitedBoundary[id]);
+          if(candidates.length!==1)break; // branches/non-manifold boundaries are not guessed into loops
+          edgeId=candidates[0];
+        }
+        if(loop.length<3)continue;
+        const points=loop.map(e=>e.a);
+        const us=points.map(p=>p[0]),vs=points.map(p=>p[1]);
+        const minU=Math.min(...us),maxU=Math.max(...us),minV=Math.min(...vs),maxV=Math.max(...vs);
+        const centroid=[us.reduce((a,b)=>a+b,0)/us.length,vs.reduce((a,b)=>a+b,0)/vs.length];
+        const width=maxU-minU,height=maxV-minV;
+        const nearLeftEye=centroid[0]>0.20&&centroid[0]<0.49&&centroid[1]>0.12&&centroid[1]<0.34;
+        const nearRightEye=centroid[0]>0.51&&centroid[0]<0.80&&centroid[1]>0.12&&centroid[1]<0.34;
+        boundaryLoops.push({
+          id:boundaryLoops.length,closed,edgeCount:loop.length,
+          centroid,bounds:{minU,maxU,minV,maxV,width,height},
+          candidateRegion:nearLeftEye?'left-eye-proximity':(nearRightEye?'right-eye-proximity':'other'),
+          points
+        });
+      }
+      boundaryLoops.sort((a,b)=>b.edgeCount-a.edgeCount);
+
       // 通过邻接图计算连通分量。一个完整头壳通常是一个大分量；分量数不等于脸部语义区数。
       let componentCount=0;
       const queue=[];
@@ -3637,8 +3697,14 @@
           boundaryEdgeCount,
           nonManifoldEdgeCount,
           uvSeamEdgeCount:seamEdgeCount,
-          stitchedSharedEdgeCount:stitchedEdgeCount
+          stitchedSharedEdgeCount:stitchedEdgeCount,
+          extractedBoundaryLoopCount:boundaryLoops.length,
+          closedBoundaryLoopCount:boundaryLoops.filter(x=>x.closed).length,
+          eyeProximityBoundaryLoops:boundaryLoops.filter(x=>x.candidateRegion!=='other').map(x=>({
+            id:x.id,closed:x.closed,edgeCount:x.edgeCount,centroid:x.centroid,bounds:x.bounds,candidateRegion:x.candidateRegion
+          }))
         },
+        boundaryLoops,
         counts,
         geodesic:geodesicInfo,
         triangles:records
