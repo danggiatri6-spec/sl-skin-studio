@@ -3544,8 +3544,8 @@
       // 底图是外观输入，不修改官方 SL UV 控制点。若已有正面照片，再重算融合结果。
       if (state.photoPixels && state.photoLandmarks) {
         try {
-          bakeAllTextures();
-          setStatus(`SL Skin 底图已导入：${fileName}；照片映射已重新计算`);
+          const recomputed = bakeAllTextures();
+          if (recomputed) setStatus(`SL Skin 底图已导入：${fileName}；照片映射已重新计算`);
         } catch (err) {
           console.error('底图已导入，但照片融合重算失败:', err);
           renderMiddleUvPanel();
