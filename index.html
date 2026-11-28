@@ -4211,13 +4211,15 @@
           '- Reconstruct only texture information that is not visible in the photo conservatively. Do not invent distinctive marks or alter anatomy.',
           '',
           'BASE SKIN AGE POLICY — CRITICAL:',
-          '- This output is the clean, rejuvenated BASE SKIN layer, NOT the final aged appearance. It must look younger than the supplied reference photograph. Do not faithfully reproduce age spots, age pigmentation, deep wrinkles or sagging cues from the source photo.',
-          '- Keep age-related details out of Base Skin so they can be added later as independent, controllable Age Detail layers (spots, freckles, fine/deep wrinkles, roughness and localized laxity). Do not bake those aging details into the base texture.',
+          '- This output is a visibly rejuvenated, clean BASE SKIN layer, NOT a faithful skin-texture copy of the source and NOT the final aged appearance. The same person must look clearly younger, rested and healthier than in the reference photo.',
+          '- Do NOT transfer or preserve visible source-photo wrinkles, forehead/frown lines, crow’s feet, under-eye creases, deep nasolabial folds, marionette lines, age spots, sun spots, freckles, melasma, dark pigment clusters, rough patches or mottled age pigmentation. Reconstruct these areas as naturally even, healthy adult skin.',
+          '- Do not copy the source skin pixels or retain its high-frequency aging texture. Keep only restrained natural pores and subtle non-age-related skin grain. No visible wrinkle grooves or distinct pigment spots in BASE SKIN.',
+          '- Keep all age-related details out of Base Skin so they can be added later as independent, controllable Age Detail layers (spots, freckles, fine/deep wrinkles, roughness and localized laxity). Do not bake those aging details into the base texture.',
           '- Separate identity from aging: preserve the person’s recognizable facial structure, landmark positions, natural asymmetry and skin-tone family; rejuvenate only the skin condition and age-related surface cues.',
           '',
           'SKIN SHADING AND MATERIAL — HIGH DETAIL, CRISP OUTPUT:',
           '- Produce a clean, high-resolution texture with crisp, well-defined facial details at native 1024 × 1024 output size. The final image must not look like a small image enlarged to 1024.',
-          '- Preserve fine but natural high-frequency detail: subtle pores, fine skin grain, lip micro-lines, the vermilion border and transitions between lip and surrounding skin. Keep details readable at 100% zoom. Do NOT add age wrinkles or age spots to the BASE SKIN.',
+          '- Preserve only healthy, restrained high-frequency detail: subtle pores, fine non-wrinkled skin grain, lip micro-lines, the vermilion border and transitions between lip and surrounding skin. Do NOT add or retain age wrinkles, creases or age spots in BASE SKIN.',
           '- Avoid blur, softness, painterly smearing, denoising waxiness, low-resolution pixelation, JPEG artifacts, ringing, halos, excessive sharpening and fake texture overlays.',
           '- Keep edges and facial details sharply resolved without hard artificial outlines. Use realistic local contrast and fine tonal gradation; do not over-sharpen skin.',
           '- If the image model internally generates below 1024 pixels, perform a detail-preserving high-quality upscale before final output; do not simply stretch a blurry preview.',
@@ -4252,6 +4254,39 @@
           setStatus('PROMPT.txt 已生成；照片导出失败：' + (err?.message || '未知错误'));
         });
       });
+
+      // Deterministic eye-opening mask based on the live UV eyelid landmarks.
+      function buildEyeOpeningMask(uvPts = getEffectiveUvPts()) {
+        const canvas = makeCanvas(TEX_SIZE, TEX_SIZE);
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const get = id => {
+          const p = uvPts[id];
+          if (!p || !Number.isFinite(p.u) || !Number.isFinite(p.v)) throw new Error('缺少眼眶控制点：' + id);
+          return {x:p.u*TEX_SIZE,y:p.v*TEX_SIZE};
+        };
+        const drawEye = (ids, upper, lowerId) => {
+          const raw=ids.map(get), cx=raw.reduce((s,p)=>s+p.x,0)/raw.length, cy=raw.reduce((s,p)=>s+p.y,0)/raw.length;
+          const q=Object.fromEntries(ids.map((id,i)=>[id,{x:cx+(raw[i].x-cx)*0.955,y:cy+(raw[i].y-cy)*0.955}]));
+          ctx.beginPath();
+          ctx.moveTo(q[upper[0]].x,q[upper[0]].y);
+          ctx.quadraticCurveTo(q[upper[1]].x,q[upper[1]].y,q[upper[2]].x,q[upper[2]].y);
+          ctx.quadraticCurveTo(q[upper[3]].x,q[upper[3]].y,q[upper[4]].x,q[upper[4]].y);
+          ctx.quadraticCurveTo(q[lowerId].x,q[lowerId].y,q[upper[0]].x,q[upper[0]].y);
+          ctx.closePath(); ctx.fill();
+        };
+        ctx.fillStyle='#fff';
+        drawEye(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB'],['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI'],'eyeLB');
+        drawEye(['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO','eyeRB'],['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO'],'eyeRB');
+        const alpha=ctx.getImageData(0,0,TEX_SIZE,TEX_SIZE).data, mask=new Uint8Array(TEX_SIZE*TEX_SIZE);
+        for(let p=0;p<mask.length;p++) if(alpha[p*4+3]>127) mask[p]=1;
+        return mask;
+      }
+
+      function applyEyeOpeningBlackFill(imageData, uvPts = getEffectiveUvPts()) {
+        const eyeMask=buildEyeOpeningMask(uvPts), d=imageData.data;
+        for(let p=0;p<eyeMask.length;p++) if(eyeMask[p]) { const o=p*4; d[o]=0; d[o+1]=0; d[o+2]=0; }
+        return {eyeMask,filled:eyeMask.reduce((s,v)=>s+v,0)};
+      }
 
       // AI 候选约束审计：区分五官保护区、允许编辑区与蒙版外区域的像素改动。
       // 这是纹理保护审计，不宣称能从单张贴图可靠识别几何位移。
@@ -4332,6 +4367,10 @@
           const cx = state.aiCandidateTexture.getContext('2d');
           cx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
           cx.drawImage(img, 0, 0);
+          // AI 导入时立即程序化填黑眼眶；保留透明度，只覆盖 RGB。
+          const candidatePixels=cx.getImageData(0,0,TEX_SIZE,TEX_SIZE);
+          applyEyeOpeningBlackFill(candidatePixels);
+          cx.putImageData(candidatePixels,0,0);
           state.hasAiCandidate = true;
           state.hasAiFinal = false;
           const audit = auditAiCandidateConstraints();
@@ -4374,23 +4413,29 @@
                 if (dx*dx+dy*dy < q.r*q.r) { protect=true; break; }
               }
             }
-            // 仅在既有面部 UV 蒙版内采纳 AI；控制点邻域保留原烘焙像素。
-            const a = protect ? 0 : clamp(mask[p],0,1) * 0.62;
+            // 提高 AI 结果的实际采纳强度，避免原照片中的皱纹/色斑被底层重新带回。
+            // 五官锚点、头部保护区及面部蒙版外仍保持锁定。
+            const a = protect ? 0 : clamp(mask[p],0,1) * 0.92;
             for (let k=0;k<3;k++) {
-              const delta = clamp(cd[o+k]-bd[o+k],-28,28);
+              const delta = clamp(cd[o+k]-bd[o+k],-112,112);
               od[o+k] = Math.round(clamp(bd[o+k] + delta*a,0,255));
             }
             od[o+3] = bd[o+3];
           }
         }
+        // 最终输出强制眼眶开口 RGB=0,0,0；AI 生成的眼白/虹膜/反光均被覆盖。
+        const eyeFill=applyEyeOpeningBlackFill(out,pts);
         state.aiFinalTexture.getContext('2d').putImageData(out,0,0);
-        generateHeadMaterialMaps(out,mask);
+        // 眼眶不属于皮肤，排除其 Normal / Specular 派生计算。
+        const materialMask=new Float32Array(mask);
+        for(let p=0;p<eyeFill.eyeMask.length;p++) if(eyeFill.eyeMask[p]) materialMask[p]=0;
+        generateHeadMaterialMaps(out,materialMask);
         state.hasAiFinal = true;
         updateThreeHeadTexture();
         state.activeTextureView = 'ai';
         document.getElementById('textureViewSelect').value = 'ai';
         renderMiddleUvPanel();
-        setStatus(`已生成受限 AI 合成层：保护区原像素强制恢复，蒙版外不采纳 AI，RGB 单通道变化限幅 ±28；候选原始违规：保护区 ${audit.protected.changedPercent}%，蒙版外 ${audit.outsideMask.changedPercent}%。`);
+        setStatus(`已生成受限 AI 合成层：保护区原像素强制恢复，蒙版外不采纳 AI，RGB 单通道变化限幅 ±112、AI 采纳强度 92%；眼眶纯黑已程序化锁定；候选原始违规：保护区 ${audit.protected.changedPercent}%，蒙版外 ${audit.outsideMask.changedPercent}%。`);
       });
 
       document.getElementById('resetUvPtsBtn').addEventListener('click', () => {
