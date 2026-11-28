@@ -30,10 +30,35 @@ export function insertControlVertices({source,target,triangles,anchors,tolerance
       if(w&&w.every(v=>v>=-tolerance&&v<=1+tolerance)){found=i;weights=w;break;}
     }
     if(found<0)throw new Error('ARAP anchor is outside the source mesh: '+(anchor.id||'unnamed'));
-    if(weights.some(v=>Math.abs(v)<tolerance))throw new Error('ARAP anchor lies on a triangle edge; refine/split the source mesh edge first: '+(anchor.id||'unnamed'));
     const tri=tris[found],newIndex=s.length;
-    s.push(anchor.source.slice());t.push(mix3(t[tri[0]],t[tri[1]],t[tri[2]],weights));
-    tris.splice(found,1,[tri[0],tri[1],newIndex],[tri[1],tri[2],newIndex],[tri[2],tri[0],newIndex]);
+    const edgeZero=weights.findIndex(v=>Math.abs(v)<tolerance);
+    if(edgeZero>=0){
+      const ea=tri[(edgeZero+1)%3],eb=tri[(edgeZero+2)%3];
+      const wa=weights[(edgeZero+1)%3],wb=weights[(edgeZero+2)%3],sum=wa+wb;
+      if(Math.abs(sum)<tolerance)throw new Error('ARAP anchor is numerically coincident with a mesh vertex: '+(anchor.id||'unnamed'));
+      const tEdge=wb/sum;
+      const sourcePoint=[s[ea][0]*(1-tEdge)+s[eb][0]*tEdge,s[ea][1]*(1-tEdge)+s[eb][1]*tEdge];
+      const targetPoint=[t[ea][0]*(1-tEdge)+t[eb][0]*tEdge,t[ea][1]*(1-tEdge)+t[eb][1]*tEdge];
+      s.push(sourcePoint);t.push(targetPoint);
+      const replacements=[];
+      for(let ti=0;ti<tris.length;ti++){
+        const q=tris[ti];
+        for(let k=0;k<3;k++){
+          const a=q[k],b=q[(k+1)%3],op=q[(k+2)%3];
+          if((a===ea&&b===eb)||(a===eb&&b===ea)){
+            replacements.push({ti,parts:[[a,newIndex,op],[newIndex,b,op]]});
+            break;
+          }
+        }
+      }
+      if(!replacements.length)throw new Error('Could not split ARAP anchor edge: '+(anchor.id||'unnamed'));
+      for(let ri=replacements.length-1;ri>=0;ri--){
+        const item=replacements[ri];tris.splice(item.ti,1,...item.parts);
+      }
+    }else{
+      s.push(anchor.source.slice());t.push(mix3(t[tri[0]],t[tri[1]],t[tri[2]],weights));
+      tris.splice(found,1,[tri[0],tri[1],newIndex],[tri[1],tri[2],newIndex],[tri[2],tri[0],newIndex]);
+    }
     fixed.push({index:newIndex,target:anchor.target.slice(),id:anchor.id});
   }
   return {source:s,target:t,triangles:tris,anchors:fixed};
@@ -122,7 +147,9 @@ export function solveHardConstrainedArap({vertices,triangles,anchors,iterations=
   const residuals=[...fixedTargets].map(([index,target])=>({index,errorPx:Math.hypot(q[index][0]-target[0],q[index][1]-target[1])}));
   const maxAnchorErrorPx=Math.max(0,...residuals.map(r=>r.errorPx));
   const signedAreas=triangles.map(([a,b,c])=>cross(q[a],q[b],q[c])*0.5);
-  const flippedTriangles=signedAreas.map((area,i)=>({index:i,area})).filter(x=>x.area<=0);
+  const referenceAreas=triangles.map(([a,b,c])=>cross(vertices[a],vertices[b],vertices[c])*0.5);
+  const flippedTriangles=signedAreas.map((area,i)=>({index:i,area,referenceArea:referenceAreas[i]}))
+    .filter(x=>Math.abs(x.referenceArea)<1e-12||area*x.referenceArea<=0);
   return {vertices:q,iterations,residuals,maxAnchorErrorPx,flippedTriangles,foldFree:flippedTriangles.length===0&&maxAnchorErrorPx<=tolerancePx};
 }
 
