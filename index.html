@@ -1605,6 +1605,34 @@
       state.photoFaceMaskData = maskFloat;
     }
 
+    // 最后保险：主脸型蒙版未生成时，使用有效轮廓点包围盒生成备用椭圆蒙版，避免照片层完全透明。
+    function ensurePhotoFaceMaskFallback() {
+      const pw = state.photoW, ph = state.photoH;
+      if (!pw || !ph || (state.photoFaceMaskData && state.photoFaceMaskData.length === pw * ph)) return;
+      const oval = FACE_OVAL_INDICES.map(i => state.photoLandmarks?.[i]).filter(p =>
+        p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1
+      );
+      if (oval.length < 12) throw new Error('人脸轮廓点不足，无法建立备用蒙版');
+      const xs = oval.map(p => p.x * pw), ys = oval.map(p => p.y * ph);
+      const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+      const cx = (minX + maxX) * 0.5, cy = (minY + maxY) * 0.5;
+      const rx = Math.max(2, (maxX - minX) * 0.5), ry = Math.max(2, (maxY - minY) * 0.5);
+      const mask = new Float32Array(pw * ph);
+      for (let y = Math.max(0, Math.floor(cy - ry - 2)); y < Math.min(ph, Math.ceil(cy + ry + 2)); y++) {
+        for (let x = Math.max(0, Math.floor(cx - rx - 2)); x < Math.min(pw, Math.ceil(cx + rx + 2)); x++) {
+          const d = Math.sqrt(((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2);
+          mask[y * pw + x] = clamp((1.025 - d) / 0.035, 0, 1);
+        }
+      }
+      state.photoFaceMaskData = mask;
+      state.photoFaceMaskFallback = true;
+      const canvas = makeCanvas(pw, ph), ctx = canvas.getContext('2d');
+      const image = ctx.createImageData(pw, ph);
+      for (let i = 0; i < mask.length; i++) image.data[i * 4 + 3] = Math.round(mask[i] * 255);
+      ctx.putImageData(image, 0, 0);
+      state.photoFaceMaskCanvas = canvas;
+    }
+
     function samplePhotoFaceMask(x, y) {
       const pw = state.photoW, ph = state.photoH;
       const data = state.photoFaceMaskData;
@@ -2552,6 +2580,7 @@
       const faceRgbBuf = new Uint8ClampedArray(baseD);
       const sampledRgb = [0, 0, 0];
       const cmpRgb = [0, 0, 0];
+      const bakeDiag = { total: 0, inBounds: 0, maskHits: 0, mappedPixels: 0 };
 
       // One authoritative aperture mask drives both black fill and optional eye-slit darkening.
       const eyeOpeningMask = buildEyeOpeningMask(uvPts);
@@ -2580,7 +2609,12 @@
           const sy = gy[i00] * w00 + gy[i10] * w10 + gy[i01] * w01 + gy[i11] * w11;
 
           // 独立 UV Mask = 原照 36 点真实脸型软遮罩 × UV 岛安全边界
-          const alpha = samplePhotoFaceMask(sx, sy) * vSafe;
+          bakeDiag.total++;
+          if (Number.isFinite(sx) && Number.isFinite(sy) && sx >= 0 && sy >= 0 && sx < pw - 1 && sy < ph - 1) bakeDiag.inBounds++;
+          const photoMaskAlpha = samplePhotoFaceMask(sx, sy);
+          if (photoMaskAlpha > 0.02) bakeDiag.maskHits++;
+          const alpha = photoMaskAlpha * vSafe;
+          if (alpha > 0.02) bakeDiag.mappedPixels++;
           const pIdx = py * TEX_SIZE + px;
           uvMask[pIdx] = alpha;
 
@@ -2632,6 +2666,8 @@
           }
         }
       }
+
+      state.photoBakeDiagnostics = { ...bakeDiag, maskReady: !!state.photoFaceMaskData, landmarks: state.photoLandmarksSource };
 
       // 独立生成纯照片映射层：RGB 来自逆向采样，Alpha 来自 UV 面部蒙版
       // 该层不包含底图颜色，也不经过融合算法，可单独检查 UV 对齐质量
@@ -4198,6 +4234,8 @@
       }
       try { buildPhotoFaceOvalMask(); }
       catch (err) { console.warn('脸部蒙版生成失败；照片本身仍可用:', err); }
+      try { ensurePhotoFaceMaskFallback(); }
+      catch (err) { console.error('无法建立任何脸部蒙版:', err); }
       const badge = document.getElementById('landmarkSourceBadge');
       if (badge && state.photoLandmarksSource !== 'mediapipe') {
         badge.textContent = '备用几何估测';
@@ -4206,10 +4244,11 @@
       try {
         bakeAllTextures();
         const uvPixels = state.independentUvMaskData.reduce((n, alpha) => n + (alpha > 0.02 ? 1 : 0), 0);
-        const maskNote = state.photoFaceMaskFallback ? '语义蒙版覆盖异常，已回退几何脸型蒙版；' : '';
+        const diag = state.photoBakeDiagnostics || {};
+        const maskNote = state.photoFaceMaskFallback ? '（使用备用几何蒙版）' : '';
         setStatus(uvPixels > 0
-          ? `照片 UV 烘焙完成：${uvPixels.toLocaleString()} 个有效 UV 像素；${maskNote}${state.photoLandmarksSource === 'mediapipe' ? 'MediaPipe 五官关键点已就绪' : '使用备用几何关键点，可继续校准'}`
-          : '烘焙未生成有效脸部像素：请检查脸部蒙版与控制点映射');
+          ? `UV 烘焙：${uvPixels.toLocaleString()} 像素；源坐标有效 ${diag.inBounds || 0}/${diag.total || 0}；脸部蒙版命中 ${diag.maskHits || 0}${maskNote}`
+          : `UV 烘焙为 0：源坐标有效 ${diag.inBounds || 0}/${diag.total || 0}；脸部蒙版命中 ${diag.maskHits || 0}；蒙版存在 ${diag.maskReady ? '是' : '否'}`);
       } catch (err) {
         console.error('照片已载入，但 UV 贴图计算失败:', err);
         renderPhotoSpaceCanvas();
