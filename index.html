@@ -2500,29 +2500,55 @@
     function traceEyeOpeningPath(ctx, uvPts) {
       const point = id => {
         const p = uvPts?.[id];
-        if (!p || !Number.isFinite(p.u) || !Number.isFinite(p.v)) {
-          throw new Error('缺少眼裂 UV 控制点：' + id);
-        }
+        if (!p || !Number.isFinite(p.u) || !Number.isFinite(p.v)) throw new Error('缺少眼裂 UV 控制点：' + id);
         return { x: p.u * TEX_SIZE, y: p.v * TEX_SIZE };
       };
-      const drawClosedSpline = ids => {
-        const pts = ids.map(point), n = pts.length;
-        const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
-        const bounds = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
-        const clampHandle = p => ({ x: clamp(p.x, bounds.minX, bounds.maxX), y: clamp(p.y, bounds.minY, bounds.maxY) });
+      // Catmull-Rom 转三次 Bezier：曲线严格经过每个 UV 控制点，
+      // 控制柄限制在相邻点矩形内，避免眼裂边界过冲或超出控制点范围。
+      const smoothThrough = ids => {
+        const pts = ids.map(point);
+        if (pts.length < 2) return;
         ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 0; i < n; i++) {
-          const p0 = pts[i], p1 = pts[(i + 1) % n];
-          const prev = pts[(i + n - 1) % n], next = pts[(i + 2) % n];
-          const c1 = clampHandle({ x: p0.x + (p1.x - prev.x) / 6, y: p0.y + (p1.y - prev.y) / 6 });
-          const c2 = clampHandle({ x: p1.x - (next.x - p0.x) / 6, y: p1.y - (next.y - p0.y) / 6 });
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p0 = pts[i], p1 = pts[i + 1];
+          const prev = pts[Math.max(0, i - 1)];
+          const next = pts[Math.min(pts.length - 1, i + 2)];
+          const minX = Math.min(p0.x, p1.x), maxX = Math.max(p0.x, p1.x);
+          const minY = Math.min(p0.y, p1.y), maxY = Math.max(p0.y, p1.y);
+          const c1 = {
+            x: clamp(p0.x + (p1.x - prev.x) / 6, minX, maxX),
+            y: clamp(p0.y + (p1.y - prev.y) / 6, minY, maxY)
+          };
+          const c2 = {
+            x: clamp(p1.x - (next.x - p0.x) / 6, minX, maxX),
+            y: clamp(p1.y - (next.y - p0.y) / 6, minY, maxY)
+          };
           ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p1.x, p1.y);
         }
+      };
+      // 上睑由外眼角到内眼角；下睑由内眼角经中央点回到外眼角。
+      // 两条曲线分别插值，避免闭合 Catmull-Rom 在眼角处产生折返。
+      const drawEye = (upper, lower) => {
+        const up = upper.map(point), low = lower.map(point);
+        ctx.moveTo(up[0].x, up[0].y);
+        const curve = pts => {
+          for (let i = 0; i < pts.length - 1; i++) {
+            const p0 = pts[i], p1 = pts[i + 1];
+            const prev = pts[Math.max(0, i - 1)], next = pts[Math.min(pts.length - 1, i + 2)];
+            const minX = Math.min(p0.x, p1.x), maxX = Math.max(p0.x, p1.x);
+            const minY = Math.min(p0.y, p1.y), maxY = Math.max(p0.y, p1.y);
+            const c1 = { x: clamp(p0.x + (p1.x-prev.x)/6,minX,maxX), y: clamp(p0.y+(p1.y-prev.y)/6,minY,maxY) };
+            const c2 = { x: clamp(p1.x-(next.x-p0.x)/6,minX,maxX), y: clamp(p1.y-(next.y-p0.y)/6,minY,maxY) };
+            ctx.bezierCurveTo(c1.x,c1.y,c2.x,c2.y,p1.x,p1.y);
+          }
+        };
+        curve(up);
+        curve(low);
         ctx.closePath();
       };
       ctx.beginPath();
-      drawClosedSpline(['eyeLO', 'eyeLT2', 'eyeLT', 'eyeLT1', 'eyeLI', 'eyeLB']);
-      drawClosedSpline(['eyeRI', 'eyeRT1', 'eyeRT', 'eyeRT2', 'eyeRO', 'eyeRB']);
+      drawEye(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI'], ['eyeLI','eyeLB','eyeLO']);
+      drawEye(['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO'], ['eyeRO','eyeRB','eyeRI']);
     }
 
     function buildEyeOpeningMask(uvPts = getEffectiveUvPts()) {
@@ -2729,6 +2755,16 @@
       // 3.5) 边界肤色泊松弥合 + 双频多带无缝融合（彻底消除脸颊/额头/下颌过渡断层）
       if (state.seamlessBlend > 0.01) {
         harmonizeAndMultiBandBlend(outImg, baseImg, faceRgbBuf, uvMask, yStart, yEnd);
+      }
+
+      // 眼裂是由经典头模 UV 控制点定义的空腔区域：最终贴图强制纯黑，
+      // 不依赖“眼裂压暗”开关，也不受后续融合算法影响。
+      for (let p = 0; p < eyeOpeningMask.length; p++) {
+        if (!eyeOpeningMask[p]) continue;
+        const o = p * 4;
+        outD[o] = outD[o + 1] = outD[o + 2] = 0;
+        outD[o + 3] = 255;
+        faceRgbBuf[o] = faceRgbBuf[o + 1] = faceRgbBuf[o + 2] = 0;
       }
 
       // 4) UV 岛屿边界外扩 Padding（防止 3D 接缝处 Mipmap 采样出现黑边或色断层）
@@ -2991,6 +3027,37 @@
           }
           ctx.stroke();
         }
+        ctx.restore();
+      }
+
+      // 眼裂曲线预览：曲线逐点通过真实检测控制点，不再用折线连接。
+      if (state.photoControlPts && document.getElementById('showPhotoLandmarksToggle').checked) {
+        const pts = state.photoControlPts;
+        const drawPhotoEye = (upperIds, lowerIds) => {
+          const get = id => {
+            const p = pts[id];
+            if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
+            return toC(p.x, p.y);
+          };
+          const upper = upperIds.map(get), lower = lowerIds.map(get);
+          if (upper.some(p => !p) || lower.some(p => !p)) return;
+          const curve = arr => {
+            for (let i=0;i<arr.length-1;i++) {
+              const p0=arr[i],p1=arr[i+1],prev=arr[Math.max(0,i-1)],next=arr[Math.min(arr.length-1,i+2)];
+              const minX=Math.min(p0[0],p1[0]),maxX=Math.max(p0[0],p1[0]);
+              const minY=Math.min(p0[1],p1[1]),maxY=Math.max(p0[1],p1[1]);
+              const c1=[clamp(p0[0]+(p1[0]-prev[0])/6,minX,maxX),clamp(p0[1]+(p1[1]-prev[1])/6,minY,maxY)];
+              const c2=[clamp(p1[0]-(next[0]-p0[0])/6,minX,maxX),clamp(p1[1]-(next[1]-p0[1])/6,minY,maxY)];
+              ctx.bezierCurveTo(c1[0],c1[1],c2[0],c2[1],p1[0],p1[1]);
+            }
+          };
+          ctx.beginPath();ctx.moveTo(upper[0][0],upper[0][1]);curve(upper);curve(lower);ctx.closePath();
+          ctx.fillStyle='rgba(0,0,0,0.72)';ctx.fill();
+          ctx.strokeStyle='#34d399';ctx.lineWidth=2.2;ctx.stroke();
+        };
+        ctx.save();
+        drawPhotoEye(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI'],['eyeLI','eyeLB','eyeLO']);
+        drawPhotoEye(['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO'],['eyeRO','eyeRB','eyeRI']);
         ctx.restore();
       }
 
