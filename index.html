@@ -119,45 +119,6 @@
       </section>
 
       <!-- 2. 原照关键点与鼻翼宽度精准校准 -->
-      <section class="rounded-xl bg-slate-950/70 border border-emerald-700/40 p-2.5 space-y-2.5">
-        <div class="flex items-center justify-between">
-          <h2 class="text-xs font-semibold text-emerald-300">2. 智能美颜 · 原图非破坏性处理</h2>
-          <span class="text-[9px] text-slate-500">本地运行</span>
-        </div>
-        <p class="text-[9px] text-slate-400">在照片映射前修复皮肤。不会改变五官关键点和脸型；原始照片始终保留，可随时恢复。</p>
-        <div class="space-y-2">
-          <label class="block text-[10px] text-slate-300">
-            <span class="flex justify-between"><span>斑点 / 色素淡化</span><span id="beautySpotsValue" class="text-emerald-300">75%</span></span>
-            <input id="beautySpotsSlider" type="range" min="0" max="100" value="75" class="w-full accent-emerald-400"/>
-          </label>
-          <label class="block text-[10px] text-slate-300">
-            <span class="flex justify-between"><span>皱纹 / 细纹淡化</span><span id="beautyWrinklesValue" class="text-emerald-300">65%</span></span>
-            <input id="beautyWrinklesSlider" type="range" min="0" max="100" value="65" class="w-full accent-emerald-400"/>
-          </label>
-          <label class="block text-[10px] text-slate-300">
-            <span class="flex justify-between"><span>眼袋阴影淡化</span><span id="beautyBagsValue" class="text-emerald-300">55%</span></span>
-            <input id="beautyBagsSlider" type="range" min="0" max="100" value="55" class="w-full accent-emerald-400"/>
-          </label>
-          <label class="block text-[10px] text-slate-300">
-            <span class="flex justify-between"><span>泪沟暗部修正</span><span id="beautyTroughValue" class="text-emerald-300">55%</span></span>
-            <input id="beautyTroughSlider" type="range" min="0" max="100" value="55" class="w-full accent-emerald-400"/>
-          </label>
-          <label class="block text-[10px] text-slate-300">
-            <span class="flex justify-between"><span>自然皮肤平滑</span><span id="beautySmoothValue" class="text-emerald-300">58%</span></span>
-            <input id="beautySmoothSlider" type="range" min="0" max="100" value="58" class="w-full accent-emerald-400"/>
-          </label>
-        </div>
-        <div class="flex items-center gap-2">
-          <button id="beautyApplyBtn" class="flex-1 px-2 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-[10px] text-white cursor-pointer">应用美颜并重算贴图</button>
-          <button id="beautyCompareBtn" class="px-2 py-1.5 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-200 cursor-pointer">查看原图</button>
-          <button id="beautyResetBtn" class="px-2 py-1.5 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-200 cursor-pointer">恢复原图</button>
-        </div>
-        <div class="flex items-center justify-between text-[9px] text-slate-500">
-          <span id="beautyStatus">等待上传照片</span>
-          <span>原图 / 美颜结果</span>
-        </div>
-      </section>
-
       <section class="rounded-xl bg-slate-950/70 border border-slate-800 p-2.5 space-y-2">
         <div class="flex items-center justify-between">
           <h2 class="text-xs font-semibold text-slate-200">3. 原照关键点与鼻翼宽度校准</h2>
@@ -678,11 +639,6 @@
       generatedShapeParams: null,
       photoPixels: null,
       photoOriginalPixels: null,
-      photoRetouchCanvas: null,
-      photoRetouchActive: false,
-      photoRetouchPreviewOriginal: false,
-      photoBeautyPixels: null,
-      photoBeautyStats: null,
       photoW: 0,
       photoH: 0,
       photoLandmarks: null, // 468 点（像素坐标）
@@ -2575,7 +2531,7 @@
       const idxOf = (c, r) => r * (cols + 1) + c;
       const gx = state.gridX, gy = state.gridY;
       const pw = state.photoW, ph = state.photoH;
-      const srcPix = (state.photoRetouchActive && state.photoBeautyPixels && !state.photoRetouchPreviewOriginal) ? state.photoBeautyPixels : state.photoPixels;
+      const srcPix = state.photoPixels;
       const uvMask = state.independentUvMaskData;
       uvMask.fill(0);
 
@@ -2877,8 +2833,7 @@
 
       const { scale, ox, oy } = getPhotoCanvasTransform();
       const analysisCanvas = getPhotoAnalysisCanvas(state.photoAnalysisMode);
-      const displayPhoto = state.photoAnalysisMode === 'photo' && state.photoRetouchActive && state.photoRetouchCanvas && !state.photoRetouchPreviewOriginal
-        ? state.photoRetouchCanvas : (analysisCanvas || state.photoCanvas);
+      const displayPhoto = analysisCanvas || state.photoCanvas;
       ctx.drawImage(displayPhoto, ox, oy, state.photoW * scale, state.photoH * scale);
       if(state.photoAnalysisMode==='depth' && state.photoLandmarksSource!=='mediapipe'){
         ctx.save();ctx.fillStyle='rgba(2,6,23,.82)';ctx.fillRect(ox+8,oy+8,Math.min(300,state.photoW*scale-16),34);
@@ -4181,167 +4136,64 @@
     }
 
     // Project SL UV landmarks through the current inverse warp grid into photo pixels.
-    // PHOTO BEAUTY ENGINE v3 — geometric-only mask, independent from semantic segmentation.
-    function applyPhotoBeautyRetouch(){
-      const w=state.photoW,h=state.photoH,n=w*h,src=state.photoOriginalPixels;
-      if(!src||!w||!h||src.length!==n*4){setStatus('美颜失败：原始照片像素不存在，请重新上传');return false;}
-      const p=state.photoControlPts;
-      if(!p||!state.photoLandmarks){setStatus('美颜失败：人脸关键点未检测到');return false;}
-      // Dedicated mask: FaceMesh oval only. Do not multiply by the semantic face-skin mask,
-      // which may be empty/misclassified on some photos and silently disable all retouching.
-      const maskCanvas=makeCanvas(w,h),mctx=maskCanvas.getContext('2d',{willReadFrequently:true});
-      mctx.clearRect(0,0,w,h);mctx.beginPath();
-      let started=false;
-      for(const idx of FACE_OVAL_INDICES){
-        const q=state.photoLandmarks[idx];if(!q)continue;
-        const x=q.x*w,y=q.y*h;
-        if(!started){mctx.moveTo(x,y);started=true;}else mctx.lineTo(x,y);
-      }
-      if(!started){setStatus('美颜失败：脸部轮廓关键点无效');return false;}
-      mctx.closePath();mctx.fillStyle='#fff';mctx.fill();
-      const feather=makeCanvas(w,h),fctx=feather.getContext('2d',{willReadFrequently:true});
-      fctx.filter='blur(2.2px)';fctx.drawImage(maskCanvas,0,0);fctx.filter='none';
-      const md=fctx.getImageData(0,0,w,h).data;
-      const mask=new Float32Array(n);let maskSum=0,facePixels=0;
-      for(let i=0;i<n;i++){mask[i]=md[i*4+3]/255; if(mask[i]>.08){facePixels++;maskSum+=mask[i];}}
-      if(facePixels<n*.015){setStatus('美颜失败：FaceMesh 脸部蒙版过小，请重新检测');return false;}
-      const read=id=>clamp((Number(document.getElementById(id)?.value)||0)/100,0,1);
-      const smooth=Math.max(.65,read('beautySmoothSlider'));
-      const spots=Math.max(.55,read('beautySpotsSlider'));
-      const wrinkles=Math.max(.60,read('beautyWrinklesSlider'));
-      const bags=Math.max(.55,read('beautyBagsSlider'));
-      const trough=Math.max(.55,read('beautyTroughSlider'));
-      const base=makeCanvas(w,h),bctx=base.getContext('2d',{willReadFrequently:true});
-      bctx.putImageData(new ImageData(new Uint8ClampedArray(src),w,h),0,0);
-      const blur=(radius)=>{
-        const c=makeCanvas(w,h),ctx=c.getContext('2d',{willReadFrequently:true});
-        ctx.filter='blur('+radius+'px)';ctx.drawImage(base,0,0);ctx.filter='none';
-        return ctx.getImageData(0,0,w,h).data;
-      };
-      // Stronger, face-resolution-aware radii: the previous 3-4px pass barely
-      // changed a 1600px portrait and looked like no retouch at all.
-      const fine=blur(Math.max(6,Math.min(9,Math.max(w,h)/220)));
-      const wide=blur(Math.max(13,Math.min(19,Math.max(w,h)/95)));
-      const lum=(d,o)=>.2126*d[o]+.7152*d[o+1]+.0722*d[o+2];
-      const smoothstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
-      const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
-      const eL=mid(p.eyeLO,p.eyeLI),eR=mid(p.eyeRI,p.eyeRO);
-      const eyeLW=Math.max(12,Math.hypot(p.eyeLI.x-p.eyeLO.x,p.eyeLI.y-p.eyeLO.y));
-      const eyeRW=Math.max(12,Math.hypot(p.eyeRO.x-p.eyeRI.x,p.eyeRO.y-p.eyeRI.y));
-      const eyeLH=Math.max(7,Math.abs(p.eyeLB.y-p.eyeLT.y)),eyeRH=Math.max(7,Math.abs(p.eyeRB.y-p.eyeRT.y));
-      const nose=mid(p.noseBridge,p.noseTip),mouth=mid(p.mouthL,p.mouthR);
-      const ellipse=(x,y,c,rx,ry)=>Math.hypot((x-c.x)/Math.max(1,rx),(y-c.y)/Math.max(1,ry));
-      const protect=(x,y)=>{
-        let z=0;
-        z=Math.max(z,1-smoothstep(.72,1.28,ellipse(x,y,eL,eyeLW*.62,Math.max(eyeLH*1.25,eyeLW*.24))));
-        z=Math.max(z,1-smoothstep(.72,1.28,ellipse(x,y,eR,eyeRW*.62,Math.max(eyeRH*1.25,eyeRW*.24))));
-        z=Math.max(z,1-smoothstep(.72,1.28,ellipse(x,y,nose,Math.max(14,Math.abs(p.noseR.x-p.noseL.x)*.55),Math.max(22,Math.abs(p.noseTip.y-p.noseBridge.y)*.7))));
-        z=Math.max(z,1-smoothstep(.72,1.28,ellipse(x,y,mouth,Math.max(18,Math.abs(p.mouthR.x-p.mouthL.x)*.72),Math.max(12,Math.abs(p.mouthB.y-p.mouthT.y)*1.5))));
-        return z;
-      };
-      const under=[
-        {c:{x:eL.x,y:eL.y+eyeLH*.88},rx:eyeLW*.56,ry:Math.max(8,eyeLH*.78),v:bags},
-        {c:{x:eR.x,y:eR.y+eyeRH*.88},rx:eyeRW*.56,ry:Math.max(8,eyeRH*.78),v:bags},
-        {c:{x:eL.x,y:eL.y+eyeLH*.54},rx:eyeLW*.5,ry:Math.max(7,eyeLH*.52),v:trough},
-        {c:{x:eR.x,y:eR.y+eyeRH*.54},rx:eyeRW*.5,ry:Math.max(7,eyeRH*.52),v:trough}
-      ];
-      const out=new Uint8ClampedArray(src);let changed=0,delta=0,maxDelta=0,processed=0;
-      for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
-        const i=y*w+x,a=mask[i];if(a<.08)continue;
-        const keep=protect(x,y),skin=a*(1-keep);if(skin<.025)continue;
-        const o=i*4,L=lum(src,o),Lf=lum(fine,o),Lb=lum(wide,o);
-        const gx=Math.abs(lum(src,o+4)-lum(src,o-4)),gy=Math.abs(lum(src,o+w*4)-lum(src,o-w*4));
-        const edge=smoothstep(10,42,Math.max(gx,gy));
-        const wrinkle=smoothstep(1.2,7.5,Math.abs(L-Lf))*(1-edge*.72);
-        const spot=smoothstep(2,12,Math.abs(L-Lb))*(1-edge*.70);
-        const amt=skin*Math.min(.97,.82*smooth+.25*wrinkles*wrinkle);
-        const spotAmt=skin*spots*spot*.82;
-        let lift=0;
-        for(const z of under)lift=Math.max(lift,z.v*(1-smoothstep(.45,1.25,ellipse(x,y,z.c,z.rx,z.ry))));
-        lift*=skin*(1-keep*.7)*Math.max(0,Lb-L+4)*.52;
-        let any=false;
-        for(let k=0;k<3;k++){
-          const v=src[o+k],f=fine[o+k],b=wide[o+k];
-          let nv=v+(f-v)*amt;
-          nv+=(b+(v-b)*.12-nv)*spotAmt;
-          nv+=lift;nv=clamp(nv,0,255);
-          const d=Math.abs(nv-v);delta+=d;maxDelta=Math.max(maxDelta,d);if(d>1)any=true;
-          out[o+k]=nv;
-        }
-        processed++;if(any)changed++;
-      }
-      if(!processed||changed<Math.max(100,processed*.01)){
-        setStatus('美颜未生效：处理区域 '+processed+'，变化像素 '+changed+'；请重新检测人脸');
-        return false;
-      }
-      const result=makeCanvas(w,h),rctx=result.getContext('2d');
-      rctx.putImageData(new ImageData(new Uint8ClampedArray(out),w,h),0,0);
-      state.photoBeautyPixels=out;
-      state.photoRetouchCanvas=result;
-      state.photoRetouchActive=true;
-      state.photoRetouchPreviewOriginal=false;
-      // Keep the visible photo analysis buffer in sync with the exact retouched output.
-      state.photoAnalysisCanvases = state.photoAnalysisCanvases || {};
-      state.photoAnalysisCanvases.photo = result;
-      state.photoBeautyStats={
-        facePixels:processed,changedPixels:changed,
-        maskCoverage:(100*maskSum/n).toFixed(1),
-        changedPct:(100*changed/processed).toFixed(1),
-        meanDelta:(delta/(processed*3)).toFixed(2),maxDelta:Math.round(maxDelta)
-      };
-      return true;
-    }
-    
-    function applyLocalBeauty(){if(!applyPhotoBeautyRetouch())return;state.photoAnalysisMode='photo';const z=state.photoBeautyStats;document.getElementById('beautyCompareBtn').textContent='查看原始照片';document.getElementById('beautyStatus').textContent='照片美颜完成 · 蒙版 '+z.maskCoverage+'% · '+z.changedPct+'% 脸部像素变化 · 平均 '+z.meanDelta;renderPhotoSpaceCanvas();bakeAllTextures();setStatus('美颜仅作用于正面照片副本，原图和 SL 底图未修改');}
-    function resetLocalBeauty(){state.photoBeautyPixels=null;state.photoBeautyStats=null;state.photoRetouchActive=false;state.photoRetouchPreviewOriginal=false;document.getElementById('beautyCompareBtn').textContent='查看美颜';document.getElementById('beautyStatus').textContent='已恢复原始照片';renderPhotoSpaceCanvas();bakeAllTextures();setStatus('已恢复原始正面照片');}
-
     async function loadUserPhoto(img, fileName) {
-      // 限制最大边至 1600px 以保持高清晰毛孔同时流畅重采样
+      if (!img || !Number.isFinite(img.width) || !Number.isFinite(img.height) || img.width < 1 || img.height < 1) {
+        throw new Error('图片解码成功，但图像尺寸无效');
+      }
+      // 先完成照片像素载入；人脸识别和 UV 烘焙均为后续可选步骤，不能反向判定导入失败。
       const maxSide = 1600;
       const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-      const w = Math.max(64, Math.round(img.width * scale));
-      const h = Math.max(64, Math.round(img.height * scale));
-
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
       const c = makeCanvas(w, h);
-      const ctx = c.getContext('2d');
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      if (!ctx) throw new Error('浏览器无法创建照片画布');
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, 0, 0, w, h);
 
+      const pixels = ctx.getImageData(0, 0, w, h).data;
       state.photoCanvas = c;
       state.photoMaskEdits = new Int8Array(w * h);
       state.photoAnalysisCanvases = {};
-      const metricsEl=document.getElementById('faceGeometryMetrics'); if(metricsEl)metricsEl.textContent='正在检测面部关键点…';
       state.photoW = w;
       state.photoH = h;
-      state.photoPixels = ctx.getImageData(0, 0, w, h).data;
-      state.photoOriginalPixels = new Uint8ClampedArray(state.photoPixels);
-      state.photoRetouchCanvas = makeCanvas(w, h);
-      state.photoRetouchCanvas.getContext('2d').drawImage(c, 0, 0);
-      state.photoRetouchActive = false;
-      state.photoRetouchPreviewOriginal = false;
-      state.photoBeautyPixels = null;
-      state.photoBeautyStats = null;
-      document.getElementById('beautyCompareBtn').textContent = '查看美颜';
-      document.getElementById('beautyStatus').textContent = '原图已载入';
+      state.photoPixels = pixels;
+      state.photoOriginalPixels = new Uint8ClampedArray(pixels);
+      state.photoLandmarks = null;
+      state.photoControlPts = null;
+      state.photoLandmarksSource = 'none';
 
-      document.getElementById('photoMetaText').textContent = `${fileName} (${w}×${h})`;
-      setStatus('照片已载入，正在检测面部并生成 UV 映射...');
+      const meta = document.getElementById('photoMetaText');
+      if (meta) meta.textContent = `${fileName} (${w}×${h})`;
+      renderPhotoSpaceCanvas();
+      setStatus(`照片已导入：${fileName}（${w}×${h}），正在检测五官…`);
+
       try {
         await detectPhotoLandmarks();
       } catch (err) {
-        console.warn('面部检测/蒙版失败，保留照片并启用备用关键点:', err);
-        if (!state.photoLandmarks) {
-          state.photoLandmarks = buildFallbackPhotoLandmarks(w, h);
-          state.photoLandmarksSource = 'fallback';
-          state.photoControlPts = extractPhotoControlPoints(state.photoLandmarks, w, h);
-        }
-        try { buildPhotoFaceOvalMask(); } catch (maskErr) { console.warn('备用脸部蒙版失败:', maskErr); }
-        const badge = document.getElementById('landmarkSourceBadge');
-        if (badge) { badge.textContent = '备用几何估测'; badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700/70'; }
+        console.warn('面部检测失败，保留已导入照片并启用备用关键点:', err);
       }
-      bakeAllTextures();
-      setStatus('照片导入成功；' + (state.photoLandmarksSource === 'mediapipe' ? 'MediaPipe 关键点已就绪' : '使用备用几何关键点，可继续校准'));
+      if (!state.photoLandmarks) {
+        state.photoLandmarks = buildFallbackPhotoLandmarks(w, h);
+        state.photoLandmarksSource = 'fallback';
+        state.photoControlPts = extractPhotoControlPoints(state.photoLandmarks, w, h);
+      }
+      try { buildPhotoFaceOvalMask(); }
+      catch (err) { console.warn('脸部蒙版生成失败；照片本身仍可用:', err); }
+      const badge = document.getElementById('landmarkSourceBadge');
+      if (badge && state.photoLandmarksSource !== 'mediapipe') {
+        badge.textContent = '备用几何估测';
+        badge.className = 'text-[10px] px-1.5 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700/70';
+      }
+      try {
+        bakeAllTextures();
+        setStatus('照片导入成功；' + (state.photoLandmarksSource === 'mediapipe' ? 'MediaPipe 五官关键点已就绪' : '已载入照片，使用备用几何关键点，可继续校准'));
+      } catch (err) {
+        console.error('照片已载入，但 UV 贴图计算失败:', err);
+        renderPhotoSpaceCanvas();
+        setStatus('照片已导入；UV 贴图计算失败：' + (err?.message || '未知错误'));
+      }
     }
 
     async function loadCustomHeadTemplate(img, fileName) {
@@ -4409,20 +4261,6 @@
       tplZone.addEventListener('drop', e => { e.preventDefault(); tplZone.classList.remove('border-emerald-300'); handleTemplateDrop(e.dataTransfer.files && e.dataTransfer.files[0]); });
 
       // 其余编辑器控件独立绑定；即使后续某个控件报错，图片导入已先完成绑定。
-      ['Spots','Wrinkles','Bags','Trough','Smooth'].forEach(key=>{
-        const id='beauty'+key+'Slider',value='beauty'+key+'Value';
-        document.getElementById(id).addEventListener('input',e=>{
-          document.getElementById(value).textContent=e.target.value+'%';
-        });
-      });
-      document.getElementById('beautyApplyBtn').addEventListener('click',applyLocalBeauty);
-      document.getElementById('beautyCompareBtn').addEventListener('click',()=>{
-        if(!state.photoRetouchActive||!state.photoBeautyPixels){setStatus('请先应用照片美颜，再进行对比');return;}
-        state.photoRetouchPreviewOriginal=!state.photoRetouchPreviewOriginal;
-        document.getElementById('beautyCompareBtn').textContent=state.photoRetouchPreviewOriginal?'查看美颜照片':'查看原始照片';
-        renderPhotoSpaceCanvas();bakeAllTextures();
-        document.getElementById('beautyStatus').textContent=state.photoRetouchPreviewOriginal?'当前显示原始正面照片':'当前显示美颜后的正面照片';
-      });
       // 图片导入事件已在 bindEvents 开头注册，避免重复绑定。
 
       document.getElementById('resetTemplateBtn').addEventListener('click', () => {
