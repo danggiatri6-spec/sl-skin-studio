@@ -132,10 +132,10 @@ export function solveHardConstrainedArap({vertices,triangles,anchors,iterations=
   }
   if(!fixedTargets.size)throw new Error('ARAP requires at least one hard anchor');
   const adj=Array.from({length:n},()=>[]),diag=new Float64Array(n);
-  for(const [i,j] of edges){adj[i].push([j,1]);adj[j].push([i,1]);diag[i]++;diag[j]++;}
+  for(const [i,j,w] of edges){adj[i].push([j,w]);adj[j].push([i,w]);diag[i]+=w;diag[j]+=w;}
   if(Array.from(diag).some(d=>d===0))throw new Error('isolated ARAP vertex');
   const incident=Array.from({length:n},()=>[]);
-  for(const [i,j] of edges){incident[i].push(j);incident[j].push(i);}
+  for(const [i,j,w] of edges){incident[i].push([j,w]);incident[j].push([i,w]);}
   const rotations=Array.from({length:n},()=>[1,0]);
   const solveAxis=(axis)=>{
     const rhs=new Float64Array(n);
@@ -145,8 +145,8 @@ export function solveHardConstrainedArap({vertices,triangles,anchors,iterations=
       const ri=rotate([dx,dy],ci,si),rj=rotate([dx,dy],cj,sj);
       const desired=(ri[axis]+rj[axis])*0.5;
       rhs[i]+=desired*w;rhs[j]-=desired*w;
-      if(fixedMask[i])rhs[j]+=q[i][axis];
-      if(fixedMask[j])rhs[i]+=q[j][axis];
+      if(fixedMask[i])rhs[j]+=w*q[i][axis];
+      if(fixedMask[j])rhs[i]+=w*q[j][axis];
     }
     const freeAdj=adj.map((list,i)=>fixedMask[i]?[]:list);
     const sol=solveCg(diag,freeAdj,rhs,fixedMask);
@@ -157,10 +157,10 @@ export function solveHardConstrainedArap({vertices,triangles,anchors,iterations=
     // Best-fit proper rotation for each vertex from its one-ring.
     for(let i=0;i<n;i++){
       let dot=0,cr=0;
-      for(const j of incident[i]){
+      for(const [j,w] of incident[i]){
         const px=vertices[i][0]-vertices[j][0],py=vertices[i][1]-vertices[j][1];
         const qx=q[i][0]-q[j][0],qy=q[i][1]-q[j][1];
-        dot+=px*qx+py*qy;cr+=px*qy-py*qx;
+        dot+=w*(px*qx+py*qy);cr+=w*(px*qy-py*qx);
       }
       const a=Math.atan2(cr,dot);rotations[i]=[Math.cos(a),Math.sin(a)];
     }
