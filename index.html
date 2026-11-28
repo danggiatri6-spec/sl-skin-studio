@@ -2103,8 +2103,10 @@
         const minDet = 1e-8;
         for (let r=0;r<rows;r++) for(let c=0;c<cols;c++) {
           const i00=idxOf(c,r),i10=idxOf(c+1,r),i01=idxOf(c,r+1),i11=idxOf(c+1,r+1);
-          const at=(arr,id,u,v)=>arr[id]*(1-blend)+
-            (arr===gx ? (sim.a*u-sim.b*v+sim.tx) : (sim.b*u+sim.a*v+sim.ty))*blend;
+          const at=(arr,id,u,v)=> {
+            const affine=arr===gx ? (sim.a*u-sim.b*v+sim.tx) : (sim.b*u+sim.a*v+sim.ty);
+            return affine+(arr[id]-affine)*blend;
+          };
           const u0=UV_MIN_U+c*duCell,u1=u0+duCell,v0=UV_MIN_V+r*dvCell,v1=v0+dvCell;
           const x00=at(gx,i00,u0,v0,blend),x10=at(gx,i10,u1,v0,blend);
           const x01=at(gx,i01,u0,v1,blend),x11=at(gx,i11,u1,v1,blend);
