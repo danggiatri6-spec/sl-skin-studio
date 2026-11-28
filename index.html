@@ -1550,22 +1550,42 @@
       softCtx.drawImage(maskCanvas, 0, 0, pw, ph);
       softCtx.filter = 'none';
 
-      const imgData = softCtx.getImageData(0, 0, pw, ph).data;
+      const geometricData = softCtx.getImageData(0, 0, pw, ph).data;
       const maskFloat = new Float32Array(pw * ph);
+      // 先合并几何脸型与语义分割，再对“最终合成蒙版”做轻量羽化。
+      // 旧流程只羽化 FaceMesh 椭圆，却直接乘未经羽化的语义蒙版，
+      // 会在发际线、太阳穴和下颌边缘重新形成硬边/锯齿。
+      const combinedCanvas = makeCanvas(pw, ph);
+      const combinedCtx = combinedCanvas.getContext('2d', { willReadFrequently: true });
+      const combinedImage = combinedCtx.createImageData(pw, ph);
+      const cd = combinedImage.data;
       for (let i = 0; i < maskFloat.length; i++) {
-        // 保留自然 alpha 过渡，不使用硬阈值切边。
-        const geometricAlpha = imgData[i * 4 + 3] / 255;
-        const semanticAlpha = state.photoSemanticFaceMaskData ? state.photoSemanticFaceMaskData[i] : 1;
-        // FaceMesh 负责限制脸部区域，语义模型负责排除头发/背景/衣物；两者取交集。
-        maskFloat[i] = geometricAlpha * semanticAlpha;
-      }
-      if (state.photoMaskEdits && state.photoMaskEdits.length === maskFloat.length) {
-        for (let i = 0; i < maskFloat.length; i++) {
-          if (state.photoMaskEdits[i] < 0) maskFloat[i] = 0;
-          else if (state.photoMaskEdits[i] > 0) maskFloat[i] = 1;
+        const geometricAlpha = geometricData[i * 4 + 3] / 255;
+        const semanticAlpha = state.photoSemanticFaceMaskData ? clamp(state.photoSemanticFaceMaskData[i], 0, 1) : 1;
+        let alpha = geometricAlpha * semanticAlpha;
+        if (state.photoMaskEdits && state.photoMaskEdits.length === maskFloat.length) {
+          if (state.photoMaskEdits[i] < 0) alpha = 0;
+          else if (state.photoMaskEdits[i] > 0) alpha = 1;
         }
+        maskFloat[i] = alpha;
+        const o = i * 4;
+        cd[o] = cd[o + 1] = cd[o + 2] = 255;
+        cd[o + 3] = Math.round(alpha * 255);
       }
-      state.photoFaceMaskCanvas = softCanvas;
+      combinedCtx.putImageData(combinedImage, 0, 0);
+
+      // 最后对交集蒙版做 1.6px 的亚像素级柔化，避免语义分割边界生硬；
+      // 不扩大脸型轮廓，不做大半径模糊，尽量保住颧骨、下颌和发际线位置。
+      const featherCanvas = makeCanvas(pw, ph);
+      const featherCtx = featherCanvas.getContext('2d', { willReadFrequently: true });
+      featherCtx.filter = 'blur(1.6px)';
+      featherCtx.drawImage(combinedCanvas, 0, 0);
+      featherCtx.filter = 'none';
+      const featheredAlpha = featherCtx.getImageData(0, 0, pw, ph).data;
+      for (let i = 0; i < maskFloat.length; i++) {
+        maskFloat[i] = featheredAlpha[i * 4 + 3] / 255;
+      }
+      state.photoFaceMaskCanvas = featherCanvas;
       state.photoFaceMaskData = maskFloat;
     }
 
