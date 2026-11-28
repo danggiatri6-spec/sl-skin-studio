@@ -514,6 +514,7 @@
     import { fitWeightedTPSResidual } from './public/js/photo-uv-mapping.js';
     import { parseLindenBinaryMeshData } from './public/js/llm-parser.js';
     import { drawClassicEyeAperturePath } from './public/js/eye-aperture-mask.js';
+    import { mapEyePointExact } from './public/js/eye-topology.js';
     import { loadImageFile } from './public/js/image-loader.js';
     import { bakeVisibleMeshViewToUv } from './public/js/three-uv-bake.js';
 
@@ -2732,17 +2733,36 @@
           const i01 = idxOf(c0, r0 + 1), i11 = idxOf(c0 + 1, r0 + 1);
           const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
 
-          const sx = gx[i00] * w00 + gx[i10] * w10 + gx[i01] * w01 + gx[i11] * w11;
-          const sy = gy[i00] * w00 + gy[i10] * w10 + gy[i01] * w01 + gy[i11] * w11;
+          const globalSample = {
+            x: gx[i00] * w00 + gx[i10] * w10 + gx[i01] * w01 + gx[i11] * w11,
+            y: gy[i00] * w00 + gy[i10] * w10 + gy[i01] * w01 + gy[i11] * w11
+          };
+          const eyePointSets = [
+            { side:'left', ids:['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB'] },
+            { side:'right',ids:['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO','eyeRB'] }
+          ];
+          let eyeSample = globalSample;
+          let insideEyeAperture = false;
+          for(const eye of eyePointSets){
+            const srcEye6=eye.ids.map(id=>state.photoControlPts[id]);
+            const dstEye6=eye.ids.map(id=>({x:uvPts[id].u,y:uvPts[id].v}));
+            const mapped=mapEyePointExact({x:u,y:v},srcEye6,dstEye6,()=>globalSample);
+            if(mapped===null){insideEyeAperture=true;break;}
+            if(mapped?.mode==='hard-boundary'||mapped?.mode==='feathered'||mapped?.mode==='local'){
+              // Only use local eye mapping in the immediate eye neighborhood.
+              if(mapped.radialRatio<=2.2){eyeSample=mapped;break;}
+            }
+          }
+          const sx = eyeSample.x, sy = eyeSample.y;
 
           // 独立 UV Mask = 原照 36 点真实脸型软遮罩 × UV 岛安全边界
           bakeDiag.total++;
           if (Number.isFinite(sx) && Number.isFinite(sy) && sx >= 0 && sy >= 0 && sx < pw - 1 && sy < ph - 1) bakeDiag.inBounds++;
           const pIdx = py * TEX_SIZE + px;
-          const photoMaskAlpha = samplePhotoFaceMask(sx, sy);
+          const photoMaskAlpha = insideEyeAperture ? 0 : samplePhotoFaceMask(sx, sy);
           if (photoMaskAlpha > 0.02) bakeDiag.maskHits++;
-          // Do not sample the face photo inside the aperture. Fractional coverage
-          // fades the source contribution at the antialiased edge.
+          // Both the exact six-point eye interior and the UV aperture are excluded.
+          // At the contour itself the source sample is the corresponding source handle.
           const apertureCoverage = eyeOpeningMask[pIdx];
           const alpha = photoMaskAlpha * vSafe * (1 - apertureCoverage);
           if (alpha > 0.02) bakeDiag.mappedPixels++;
