@@ -2738,22 +2738,22 @@
             y: gy[i00] * w00 + gy[i10] * w10 + gy[i01] * w01 + gy[i11] * w11
           };
           const eyePointSets = [
-            { side:'left', ids:['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB'] },
-            { side:'right',ids:['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO','eyeRB'] }
+            ['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB'],
+            ['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO','eyeRB']
           ];
-          let eyeSample = globalSample;
-          let insideEyeAperture = false;
-          for(const eye of eyePointSets){
-            const srcEye6=eye.ids.map(id=>state.photoControlPts[id]);
-            const dstEye6=eye.ids.map(id=>({x:uvPts[id].u,y:uvPts[id].v}));
-            const mapped=mapEyePointExact({x:u,y:v},srcEye6,dstEye6,()=>globalSample);
+          let eyeSample=globalSample,insideEyeAperture=false;
+          for(const ids of eyePointSets){
+            const src6=ids.map(id=>state.photoControlPts[id]);
+            const dst6=ids.map(id=>({x:uvPts[id].u,y:uvPts[id].v}));
+            const minU=Math.min(...dst6.map(p=>p.x)),maxU=Math.max(...dst6.map(p=>p.x));
+            const minV=Math.min(...dst6.map(p=>p.y)),maxV=Math.max(...dst6.map(p=>p.y));
+            const padU=(maxU-minU)*1.2,padV=(maxV-minV)*1.2;
+            if(u<minU-padU||u>maxU+padU||v<minV-padV||v>maxV+padV)continue;
+            const mapped=mapEyePointExact({x:u,y:v},src6,dst6,()=>globalSample);
             if(mapped===null){insideEyeAperture=true;break;}
-            if(mapped?.mode==='hard-boundary'||mapped?.mode==='feathered'||mapped?.mode==='local'){
-              // Only use local eye mapping in the immediate eye neighborhood.
-              if(mapped.radialRatio<=2.2){eyeSample=mapped;break;}
-            }
+            if(mapped?.radialRatio<=2.2){eyeSample=mapped;break;}
           }
-          const sx = eyeSample.x, sy = eyeSample.y;
+          const sx=eyeSample.x,sy=eyeSample.y;
 
           // 独立 UV Mask = 原照 36 点真实脸型软遮罩 × UV 岛安全边界
           bakeDiag.total++;
