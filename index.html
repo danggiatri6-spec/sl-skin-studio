@@ -447,6 +447,8 @@
     import { loadImageFile } from './public/js/image-loader.js';
     import { buildFeatureTransforms, mapFeatureSample } from './public/js/feature-transform.js';
     import { parseLindenMesh, bindUvLandmarks } from './public/js/sl-avatar-mesh.js';
+    import { fitOrthographicPhotoCamera } from './public/js/camera-projection.js';
+    import { bakeProjectedView } from './public/js/uv-projector.js';
 
     // 过滤 MediaPipe TFLite WASM 发往 stderr 的无害 INFO 日志
     const _origConsoleError = console.error.bind(console);
@@ -588,6 +590,7 @@
       nativeHeadMeshPromise: null,
       nativeHeadUvBindings: null,
       nativeHeadMeshDiagnostics: null,
+      cameraProjectionDiagnostics: null,
       photoSemanticFaceMaskData: null,
       photoSemanticMaskInfo: null,
       activeSlot: 'head',
@@ -2785,7 +2788,78 @@
         }
       }
 
-      state.photoBakeDiagnostics = { ...bakeDiag, maskReady: !!state.photoFaceMaskData, landmarks: state.photoLandmarksSource };
+      // REAL MESH CAMERA PROJECTION: this replaces the old 2D inverse warp in the
+      // visible face region when the 3D-to-photo landmark fit is sufficiently accurate.
+      // The official LLM UV coordinates remain untouched.
+      state.cameraProjectionDiagnostics = null;
+      if (state.nativeHeadMesh && state.nativeHeadUvBindings && state.photoFaceMaskData) {
+        try {
+          const mesh = state.nativeHeadMesh;
+          const boundCount = Object.values(state.nativeHeadUvBindings).filter(b => b.found).length;
+          const weights = Object.fromEntries(CONTROL_POINTS_SPEC.map(spec => [spec.id, spec.w || 1]));
+          if (boundCount < 6) throw new Error(`Only ${boundCount} UV anchors bind to the native head mesh`);
+          const camera = fitOrthographicPhotoCamera(
+            mesh, state.nativeHeadUvBindings, state.photoControlPts, weights
+          );
+          const maxFitError = Math.max(10, Math.min(state.photoW, state.photoH) * 0.055);
+          if (camera.rmsPx > maxFitError) {
+            throw new Error(`3D/photo landmark RMS ${camera.rmsPx.toFixed(1)}px exceeds ${maxFitError.toFixed(1)}px`);
+          }
+          const projected = bakeProjectedView({
+            sourcePixels: srcPix,
+            sourceWidth: pw,
+            sourceHeight: ph,
+            uvs: mesh.uvs,
+            projected: camera.projected,
+            indices: mesh.indices,
+            triangleMask: camera.triangleMask,
+            sourceAlpha: state.photoFaceMaskData,
+            outputSize: TEX_SIZE
+          });
+          let projectedPixels = 0, projectedAlpha = 0;
+          for (let p = 0; p < projected.coverage.length; p++) {
+            if (!projected.coverage[p]) continue;
+            const px = p % TEX_SIZE, py = Math.floor(p / TEX_SIZE);
+            if (py >= 648 || isHeadProtectedPixel(px, py)) continue;
+            const alpha = projected.alpha[p] * 0.94 * (1 - eyeOpeningMask[p]);
+            if (alpha <= 0.015) continue;
+            const o = p * 4, a = clamp(alpha, 0, 1), inv = 1 - a;
+            faceRgbBuf[o] = projected.pixels[o];
+            faceRgbBuf[o + 1] = projected.pixels[o + 1];
+            faceRgbBuf[o + 2] = projected.pixels[o + 2];
+            outD[o] = Math.round(baseD[o] * inv + projected.pixels[o] * a);
+            outD[o + 1] = Math.round(baseD[o + 1] * inv + projected.pixels[o + 1] * a);
+            outD[o + 2] = Math.round(baseD[o + 2] * inv + projected.pixels[o + 2] * a);
+            uvMask[p] = a;
+            projectedPixels++;
+            projectedAlpha += a;
+          }
+          if (projectedPixels < 100) throw new Error(`Camera projection covered only ${projectedPixels} useful UV pixels`);
+          state.cameraProjectionDiagnostics = {
+            mode: 'native-sl-head-orthographic-camera-bake',
+            landmarkCount: camera.landmarkCount,
+            rmsPx: +camera.rmsPx.toFixed(2),
+            visibleTriangles: camera.visibleTriangles,
+            projectedPixels,
+            meanAlpha: +(projectedAlpha / projectedPixels).toFixed(3),
+            rejectedOcclusion: projected.rejectedOcclusion
+          };
+          console.info('Native SL camera projection bake:', state.cameraProjectionDiagnostics);
+        } catch (projectionError) {
+          state.cameraProjectionDiagnostics = {
+            mode: 'legacy-inverse-warp-fallback',
+            reason: projectionError?.message || String(projectionError)
+          };
+          console.warn('Native SL camera projection not activated; retaining legacy mapping:', projectionError);
+        }
+      }
+
+      state.photoBakeDiagnostics = {
+        ...bakeDiag,
+        maskReady: !!state.photoFaceMaskData,
+        landmarks: state.photoLandmarksSource,
+        cameraProjection: state.cameraProjectionDiagnostics
+      };
 
       // 独立生成纯照片映射层：RGB 来自逆向采样，Alpha 来自 UV 面部蒙版
       // 该层不包含底图颜色，也不经过融合算法，可单独检查 UV 对齐质量
