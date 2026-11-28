@@ -2788,10 +2788,31 @@
         }
       }
 
-      // REAL MESH CAMERA PROJECTION: this replaces the old 2D inverse warp in the
-      // visible face region when the 3D-to-photo landmark fit is sufficiently accurate.
-      // The official LLM UV coordinates remain untouched.
-      state.cameraProjectionDiagnostics = null;
+      // DISCARD THE LEGACY 2D WARP BEFORE FINAL COMPOSITING.
+      // The TPS grid is retained above only for diagnostics/comparison; it must never
+      // become the final skin when native 3D projection is unavailable. Its extrapolation
+      // across the broad UV domain is the source of the visible sideways face stretch.
+      let legacyWarpPixelsDiscarded = 0;
+      for (let p = 0; p < uvMask.length; p++) {
+        if (uvMask[p] <= 0) continue;
+        const o = p * 4;
+        outD[o] = baseD[o];
+        outD[o + 1] = baseD[o + 1];
+        outD[o + 2] = baseD[o + 2];
+        faceRgbBuf[o] = 0;
+        faceRgbBuf[o + 1] = 0;
+        faceRgbBuf[o + 2] = 0;
+        uvMask[p] = 0;
+        legacyWarpPixelsDiscarded++;
+      }
+
+      // FINAL PHOTO PATH: native SL head-surface projection only. Never silently
+      // fall back to the 2D TPS warp, which stretches cheeks and outer-face regions.
+      state.cameraProjectionDiagnostics = {
+        mode: 'base-template-only-no-native-projection',
+        reason: 'Native SL mesh projection has not yet succeeded',
+        legacyWarpPixelsDiscarded
+      };
       if (state.nativeHeadMesh && state.nativeHeadUvBindings && state.photoFaceMaskData) {
         try {
           const mesh = state.nativeHeadMesh;
@@ -2846,11 +2867,25 @@
           };
           console.info('Native SL camera projection bake:', state.cameraProjectionDiagnostics);
         } catch (projectionError) {
+          // Remove any partial projection too. A rejected camera fit must leave the
+          // untouched SL base texture, never a partially warped or stretched face.
+          for (let p = 0; p < uvMask.length; p++) {
+            if (uvMask[p] <= 0) continue;
+            const o = p * 4;
+            outD[o] = baseD[o];
+            outD[o + 1] = baseD[o + 1];
+            outD[o + 2] = baseD[o + 2];
+            faceRgbBuf[o] = 0;
+            faceRgbBuf[o + 1] = 0;
+            faceRgbBuf[o + 2] = 0;
+            uvMask[p] = 0;
+          }
           state.cameraProjectionDiagnostics = {
-            mode: 'legacy-inverse-warp-fallback',
-            reason: projectionError?.message || String(projectionError)
+            mode: 'base-template-only-projection-rejected',
+            reason: projectionError?.message || String(projectionError),
+            legacyWarpPixelsDiscarded
           };
-          console.warn('Native SL camera projection not activated; retaining legacy mapping:', projectionError);
+          console.warn('Native SL camera projection rejected; kept the undistorted base texture:', projectionError);
         }
       }
 
