@@ -65,3 +65,7 @@ jobs:
           node --check public/js/uv-projector.js
           node public/js/tests/camera-projection.test.mjs
           node public/js/tests/uv-projector.test.mjs
+      - name: Check localized semantic feature TPS
+        run: |
+          node --check public/js/local-feature-tps.js
+          node public/js/tests/local-feature-tps.test.mjs
