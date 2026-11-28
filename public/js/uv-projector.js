@@ -5,7 +5,8 @@ export function bakeProjectedView({
   sourcePixels, sourceWidth, sourceHeight,
   uvs, projected, indices, outputSize = 1024,
   cameraDepth = null, depthTolerance = 0.015,
-  viewMask = null, triangleMask = null
+  viewMask = null, triangleMask = null,
+  perspectiveCorrect = false
 }) {
   const positiveInt = (n) => Number.isInteger(n) && n > 0;
   if (!positiveInt(sourceWidth) || !positiveInt(sourceHeight) || !positiveInt(outputSize)) {
@@ -53,9 +54,21 @@ export function bakeProjectedView({
       const wb = edge(cu, cv, au, av, px, py) / area;
       const wc = 1 - wa - wb;
       if (wa < -1e-6 || wb < -1e-6 || wc < -1e-6) continue;
-      const sx = wa * ax + wb * bx + wc * cx;
-      const sy = wa * ay + wb * by + wc * cy;
-      const depth = wa * az + wb * bz + wc * cz;
+      let sx, sy, depth;
+      if (perspectiveCorrect) {
+        // UV barycentrics describe a point on the 3D triangle. Under perspective,
+        // interpolate screen position with reciprocal camera depth, not linearly.
+        const invDepth = wa / az + wb / bz + wc / cz;
+        if (!Number.isFinite(invDepth) || invDepth <= 0) continue;
+        depth = 1 / invDepth;
+        const centerX = sourceWidth * 0.5, centerY = sourceHeight * 0.5;
+        sx = centerX + (wa * (ax - centerX) / az + wb * (bx - centerX) / bz + wc * (cx - centerX) / cz) / invDepth;
+        sy = centerY + (wa * (ay - centerY) / az + wb * (by - centerY) / bz + wc * (cy - centerY) / cz) / invDepth;
+      } else {
+        sx = wa * ax + wb * bx + wc * cx;
+        sy = wa * ay + wb * by + wc * cy;
+        depth = wa * az + wb * bz + wc * cz;
+      }
       if (![sx, sy, depth].every(Number.isFinite) || depth <= 0) continue;
       const ix = Math.round(sx), iy = Math.round(sy);
       if (ix < 0 || iy < 0 || ix >= sourceWidth || iy >= sourceHeight) continue;
