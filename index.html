@@ -3821,13 +3821,6 @@
       // 1) 原照上传与拖放
       const photoZone = document.getElementById('photoDropZone');
       const photoInput = document.getElementById('photoFileInput');
-      photoZone.addEventListener('click', e => {
-        if (e.target === photoInput) return;
-        photoInput.click();
-      });
-      // The file input is nested inside the drop zone; stop its click from
-      // bubbling back to the parent and recursively reopening the picker.
-      photoInput.addEventListener('click', e => e.stopPropagation());
       photoInput.addEventListener('change', e => {
         const f = e.target.files[0];
         e.target.value = '';
@@ -3844,11 +3837,6 @@
       // 2) 样板 Skin 上传与拖放
       const tplZone = document.getElementById('templateDropZone');
       const tplInput = document.getElementById('templateFileInput');
-      tplZone.addEventListener('click', e => {
-        if (e.target === tplInput) return;
-        tplInput.click();
-      });
-      tplInput.addEventListener('click', e => e.stopPropagation());
       tplInput.addEventListener('change', e => {
         const f = e.target.files[0];
         e.target.value = '';
