@@ -530,11 +530,11 @@
             <input id="blenderResultInput" type="file" accept=".json,application/json" class="hidden" />
           </label>
         </div>
-        <button id="bakeCurrentViewBtn" class="w-full rounded bg-sky-700 hover:bg-sky-600 px-2 py-1.5 text-white disabled:opacity-40" disabled>将当前 3D 视角投影到原生 UV（测试）</button>
+        <button id="bakeCurrentViewBtn" class="w-full rounded bg-sky-700 hover:bg-sky-600 px-2 py-1.5 text-white disabled:opacity-40" disabled>当前 3D 视角投影到原生 UV（诊断）</button>
         <button id="downloadUvProjectionBtn" class="w-full rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2 py-1.5 text-sky-200 disabled:opacity-40" disabled>导出 UV 投影测试图 PNG</button>
         <canvas id="blenderUvPreview" width="256" height="256" class="hidden w-full max-h-36 object-contain rounded border border-slate-800 bg-slate-950"></canvas>
-        <div id="blenderGeometryMetrics" class="text-slate-400 leading-relaxed">加载官方头模后可导出顶点、三角面和原生 UV；经 Blender 处理后再导入分析结果。</div>
-        <p class="text-[9px] text-slate-500 leading-relaxed">Blender 在开发/预处理端运行，不在浏览器中运行。UV 区域目前是粗略提示，不代表已验证的解剖分区；不会自动改动皮肤贴图。</p>
+        <div id="blenderGeometryMetrics" class="text-slate-400 leading-relaxed">加载官方头模后可导出顶点、三角面和原生 UV；可选运行当前视角诊断回投。主流程仍是一张正面照片生成 Face Skin，不需要侧面照片。</div>
+        <p class="text-[9px] text-slate-500 leading-relaxed">Blender 在开发/预处理端运行，不在浏览器中运行。这里的 3D 回投只检查当前头模与 UV 的对应关系，不要求侧面照片，也不代表 AI 皮肤已完成验证；不会自动改动皮肤贴图。</p>
       </div>
     </aside>
   </main>
@@ -3870,9 +3870,9 @@
         document.getElementById('downloadUvProjectionBtn').disabled = result.written === 0;
         document.getElementById('blenderGeometryStatus').textContent = '当前视角 UV 投影测试完成';
         document.getElementById('blenderGeometryMetrics').textContent =
-          result.visibleTriangles.toLocaleString() + ' 个朝向相机的三角面 · ' +
-          result.written.toLocaleString() + ' 个 UV 像素已覆盖 · ' +
-          result.rejectedOcclusion.toLocaleString() + ' 个遮挡像素已拒绝。未覆盖区域保持透明；此测试不修改当前皮肤。';
+          result.visibleTriangles.toLocaleString() + ' / ' + result.totalTriangles.toLocaleString() + ' 个正面三角面 · 背面过滤 ' +
+          result.backfaceRejectedTriangles.toLocaleString() + ' 个 · ' +
+          result.written.toLocaleString() + ' 个 UV 像素已覆盖。未覆盖区域保持透明；这是当前模型贴图的诊断回投，不是 AI 照片生成流程，也不会修改当前皮肤。';
         setStatus('当前 3D 视角已投影到原生 UV 测试图');
       } catch (err) {
         console.error('Native UV projection failed:', err);
@@ -3880,7 +3880,7 @@
         document.getElementById('blenderGeometryMetrics').textContent = err.message;
       } finally {
         button.disabled = false;
-        button.textContent = '将当前 3D 视角投影到原生 UV（测试）';
+        button.textContent = '当前 3D 视角投影到原生 UV（诊断）';
       }
     }
 
