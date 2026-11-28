@@ -238,8 +238,8 @@ export function solveBilinearConstrainedArap({vertices,referenceVertices=vertice
       const ref=[vertices[i][0]-vertices[j][0],vertices[i][1]-vertices[j][1]];
       const ri=rotate(ref,ci,si),rj=rotate(ref,cj,sj),desired=(ri[axis]+rj[axis])*0.5;
       rhs[i]+=desired*w;rhs[j]-=desired*w;
-      if(fixedMask[i])rhs[j]+=q[i][axis];
-      if(fixedMask[j])rhs[i]+=q[j][axis];
+      if(fixedMask[i])rhs[j]+=w*q[i][axis];
+      if(fixedMask[j])rhs[i]+=w*q[j][axis];
     }
     const result=solveCg(diag,adj,rhs,fixedMask);
     for(const [i,p] of fixedValues)result[i]=p[axis];
@@ -266,7 +266,7 @@ export function solveBilinearConstrainedArap({vertices,referenceVertices=vertice
     return {id:a.id,errorPx:Math.hypot(x-a.target[0],y-a.target[1]),mapped:{x,y},target:a.target.slice()};
   });
   const signedAreas=triangles.map(([a,b,c])=>cross(q[a],q[b],q[c])*0.5);
-  const referenceAreas=triangles.map(([a,b,c])=>cross(vertices[a],vertices[b],vertices[c])*0.5);
+  const referenceAreas=triangles.map(([a,b,c])=>cross(referenceVertices[a],referenceVertices[b],referenceVertices[c])*0.5);
   const flippedTriangles=signedAreas.map((area,i)=>({index:i,area,referenceArea:referenceAreas[i]}))
     .filter(x=>Math.abs(x.referenceArea)<1e-12||area*x.referenceArea<=0);
   return {vertices:q,residuals,maxAnchorErrorPx:Math.max(0,...residuals.map(r=>r.errorPx)),flippedTriangles,foldFree:flippedTriangles.length===0};
