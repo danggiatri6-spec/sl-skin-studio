@@ -448,6 +448,7 @@
     import { buildFeatureTransforms, mapFeatureSample } from './public/js/feature-transform.js';
     import { parseLindenMesh, bindUvLandmarks } from './public/js/sl-avatar-mesh.js';
     import { fitOrthographicPhotoCamera } from './public/js/camera-projection.js';
+    import { applyLocalFeatureTps } from './public/js/local-feature-tps.js';
     import { bakeProjectedView, featherProjectedAlpha } from './public/js/uv-projector.js';
 
     // 过滤 MediaPipe TFLite WASM 发往 stderr 的无害 INFO 日志
@@ -2822,6 +2823,31 @@
           const camera = fitOrthographicPhotoCamera(
             mesh, state.nativeHeadUvBindings, state.photoControlPts, weights
           );
+          // Correct semantic feature proportions locally on top of the rigid camera.
+          // Each eye uses its eight upper/lower lid and corner anchors; brows, nose
+          // and lips have independent TPS fields. The SL UVs and depth buffer remain fixed.
+          const localFeatureControls = [];
+          for (const spec of CONTROL_POINTS_SPEC) {
+            const binding = state.nativeHeadUvBindings?.[spec.id];
+            const photo = state.photoControlPts?.[spec.id];
+            const uv = uvPts[spec.id];
+            if (!binding?.found || !photo || !uv) continue;
+            let sourceX = 0, sourceY = 0;
+            for (let k = 0; k < 3; k++) {
+              const vi = binding.indices[k], w = binding.weights[k];
+              sourceX += camera.projected[vi * 3] * w;
+              sourceY += camera.projected[vi * 3 + 1] * w;
+            }
+            localFeatureControls.push({
+              id: spec.id, u: uv.u, v: uv.v,
+              dx: photo.x - sourceX, dy: photo.y - sourceY
+            });
+          }
+          const localFeatureWarp = applyLocalFeatureTps({
+            projected: camera.projected,
+            uvs: mesh.uvs,
+            controls: localFeatureControls
+          });
           const maxFitError = Math.max(10, Math.min(state.photoW, state.photoH) * 0.055);
           if (camera.rmsPx > maxFitError) {
             throw new Error(`3D/photo landmark RMS ${camera.rmsPx.toFixed(1)}px exceeds ${maxFitError.toFixed(1)}px`);
@@ -2876,7 +2902,8 @@
             visibleTriangles: camera.visibleTriangles,
             projectedPixels,
             meanAlpha: +(projectedAlpha / projectedPixels).toFixed(3),
-            rejectedOcclusion: projected.rejectedOcclusion
+            rejectedOcclusion: projected.rejectedOcclusion,
+            localFeatureWarp
           };
           console.info('Native SL camera projection bake:', state.cameraProjectionDiagnostics);
         } catch (projectionError) {
