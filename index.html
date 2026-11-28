@@ -131,6 +131,12 @@
           <canvas id="alignCanvas" width="512" height="512" class="w-full h-full block"></canvas>
         </div>
 
+        <div class="rounded-lg border border-amber-500/30 bg-slate-900/90 p-2 space-y-2">
+          <div class="flex items-center justify-between gap-2"><span class="text-[10px] font-semibold text-amber-300">脸部蒙版修边</span><span class="text-[9px] text-slate-400">绿色保留 · 红色排除</span></div>
+          <div class="flex items-center gap-2"><button id="maskEraseBtn" class="px-2 py-1 rounded bg-rose-700 text-white text-[10px]">擦除头发/背景</button><button id="maskRestoreBtn" class="px-2 py-1 rounded bg-slate-700 text-slate-200 text-[10px]">补回脸部</button><button id="maskResetBtn" class="px-2 py-1 rounded bg-slate-800 border border-slate-600 text-slate-200 text-[10px]">重置蒙版</button></div>
+          <label class="flex items-center gap-2 text-[10px] text-slate-300"><span class="shrink-0">笔刷大小</span><input id="maskBrushSize" type="range" min="6" max="100" value="28" class="flex-1 accent-amber-400" /><span id="maskBrushSizeLabel" class="w-7 text-right">28</span></label>
+          <p class="text-[9px] leading-relaxed text-slate-500">在照片上拖动修边。先擦除头发和背景，再补回被误删的额头、脸颊或下巴；修改会立即参与 UV 贴图。</p>
+        </div>
         <div class="flex items-center justify-between text-[10px] text-slate-300 gap-1">
           <label class="flex items-center gap-1 cursor-pointer">
             <input id="showInverseGridToggle" type="checkbox" checked class="rounded accent-sky-400" />
