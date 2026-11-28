@@ -37,7 +37,7 @@
       background-position: 0 0, 0 10px, 10px -10px, -10px 0;
     }
   </style>
-  <meta name="description" content="Browser-based Second Life and OpenSim skin texture studio. Local photo processing, UV editing, 3D preview and PNG export." />
+  <meta name="description" content="Browser-based Second Life and OpenSim skin texture studio. Local photo processing, native UV editing and PNG export." />
 </head>
 <body class="flex flex-col h-screen w-screen bg-slate-950 text-slate-200 select-none">
 
@@ -67,7 +67,7 @@
     </div>
   </header>
 
-  <!-- 三栏主体工作区 -->
+  <!-- 二栏主体工作区：素材/校准与 UV 贴图 -->
   <main class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
 
     <!-- 左栏：输入素材、原照鼻翼微调、Jacobian 失真检测与正则化控制 -->
@@ -1232,7 +1232,7 @@
         const pa=to1024(pts[a]),pb=to1024(pts[b]),ua={x:uv[a].u*TEX_SIZE,y:uv[a].v*TEX_SIZE},ub={x:uv[b].u*TEX_SIZE,y:uv[b].v*TEX_SIZE};
         const sourcePx=distance(pts[a],pts[b]),source1024=distance(pa,pb),targetUvPx=distance(ua,ub);
         const ratio=targetUvPx/Math.max(.001,source1024);
-        return {id,from:a,to:b,sourcePhotoPx:+sourcePx.toFixed(2),source1024Px:+source1024.toFixed(2),targetUv1024Px:+targetUvPx.toFixed(2),scaleRatio:+ratio.toFixed(4),distortion:+Math.abs(Math.log(Math.max(1e-6,ratio))).toFixed(4),status:ratio>1.5?'UV跨度偏大':ratio<0.667?'UV跨度偏小':'比例待头模验证'};
+        return {id,from:a,to:b,sourcePhotoPx:+sourcePx.toFixed(2),source1024Px:+source1024.toFixed(2),targetUv1024Px:+targetUvPx.toFixed(2),scaleRatio:+ratio.toFixed(4),distortion:+Math.abs(Math.log(Math.max(1e-6,ratio))).toFixed(4),status:ratio>1.5?'UV跨度偏大':ratio<0.667?'UV跨度偏小':'比例偏差待标定'};
       });
       const allPairDistances=[];
       for(let i=0;i<pointIds.length;i++)for(let j=i+1;j<pointIds.length;j++){
@@ -1254,7 +1254,7 @@
       const m=calculateControlPointPixelMetrics();
       if(!m){el.textContent='上传照片并检测到五官控制点后自动测算';return;}
       const names={faceHeight:'脸高',cheekWidth:'颧宽',jawWidth:'下颌宽',eyeWidthL:'左眼宽',eyeWidthR:'右眼宽',interocular:'眼间距',eyeHeightL:'左眼高',eyeHeightR:'右眼高',noseWidth:'鼻翼宽',noseLength:'鼻梁至鼻尖',mouthWidth:'嘴宽',mouthHeight:'嘴高'};
-      el.innerHTML=m.keyDistances.map(d=>'<div class="flex justify-between gap-2"><span class="text-slate-400">'+(names[d.id]||d.id)+'</span><span class="font-mono text-slate-200">'+d.source1024Px.toFixed(1)+' → '+d.targetUv1024Px.toFixed(1)+' px <span class="text-cyan-300">×'+d.scaleRatio.toFixed(2)+'</span></span></div>').join('')+'<div class="text-slate-500 pt-1">照片控制点：'+m.controlPointCount+' 个 · 全部点对：'+m.allPairDistances.length+' 组</div><div class="text-amber-300 pt-1">最大局部尺度偏差：'+(m.worstPairs[0]?m.worstPairs[0].distortion.toFixed(3):'—')+' · 已扣除整体缩放，仍需真实 SL 头模标定</div>';
+      el.innerHTML=m.keyDistances.map(d=>'<div class="flex justify-between gap-2"><span class="text-slate-400">'+(names[d.id]||d.id)+'</span><span class="font-mono text-slate-200">'+d.source1024Px.toFixed(1)+' → '+d.targetUv1024Px.toFixed(1)+' px <span class="text-cyan-300">×'+d.scaleRatio.toFixed(2)+'</span></span></div>').join('')+'<div class="text-slate-500 pt-1">照片控制点：'+m.controlPointCount+' 个 · 全部点对：'+m.allPairDistances.length+' 组</div><div class="text-amber-300 pt-1">最大局部尺度偏差：'+(m.worstPairs[0]?m.worstPairs[0].distortion.toFixed(3):'—')+' · 已扣除整体缩放，仍需校准 SL 原生 UV 比例基准</div>';
     }
 
     function renderFaceGeometryMetrics() {
@@ -2563,7 +2563,6 @@
         if (applyAiBtn) { applyAiBtn.disabled = true; applyAiBtn.className = 'px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-500 cursor-not-allowed'; }
         renderPhotoSpaceCanvas();
         renderMiddleUvPanel();
-        updateThreeHeadTexture();
         return;
       }
 
@@ -2774,7 +2773,6 @@
       renderPhotoSpaceCanvas();
       renderMiddleUvPanel();
       renderControlPointPixelMetrics();
-      updateThreeHeadTexture();
     }
 
     // 从最终 Base Skin 派生可选材质图。Normal 仅使用去除低频照明后的微细纹理，
@@ -3461,7 +3459,7 @@
       ctx.clearRect(0, 0, TEX_SIZE, TEX_SIZE);
       ctx.drawImage(img, 0, 0, TEX_SIZE, TEX_SIZE);
 
-      // 先提交导入结果并立即更新可见预览；后续照片映射/3D 刷新失败不能撤销底图导入。
+      // 先提交导入结果并立即更新二维预览；后续照片映射失败不能撤销底图导入。
       state.customHeadTemplate = c;
       state.activeSlot = 'head';
       state.activeTextureView = 'final';
@@ -3480,7 +3478,6 @@
       const slotSelect = document.getElementById('slotSelect');
       if (slotSelect) slotSelect.value = 'head';
       renderMiddleUvPanel();
-      updateThreeHeadTexture();
       setStatus(`SL Skin 底图已导入并显示：${fileName}（${img.width}×${img.height}）；正在更新照片融合层…`);
 
       // 底图是外观输入，不修改官方 SL UV 控制点。若已有正面照片，再重算融合结果。
@@ -4091,7 +4088,6 @@
         for(let p=0;p<eyeFill.eyeMask.length;p++) if(eyeFill.eyeMask[p]>0.01) materialMask[p]=0;
         generateHeadMaterialMaps(out,materialMask);
         state.hasAiFinal = true;
-        updateThreeHeadTexture();
         state.activeTextureView = 'ai';
         document.getElementById('textureViewSelect').value = 'ai';
         renderMiddleUvPanel();
@@ -4273,7 +4269,7 @@
     }
 
     // =========================================================================
-    // 13. 启动入口（零示例照片，直接加载样板、MediaPipe 与 Ruth2 头部模型）
+    // 13. 启动入口（二维照片与原生 UV 编辑器）
     // =========================================================================
     async function bootstrap() {
       setStatus('正在启动基础编辑器…');
