@@ -102,7 +102,7 @@ export function getClassicEyeAperturePolygons(textureSize = 1024, uvPts = null, 
     leftBounds: left.bounds, rightBounds: right.bounds,
     bounds: left.bounds,
     source: 'official-avatar_head.llm',
-    rawVertexCount: 9,
+    rawVertexCount: left.raw.length,
     leftRawArea: signedArea(left.raw), rightRawArea: signedArea(right.raw),
     leftSmoothArea: signedArea(left.smooth), rightSmoothArea: signedArea(right.smooth)
   };
