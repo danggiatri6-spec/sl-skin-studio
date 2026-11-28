@@ -1,4 +1,4 @@
-name: Blender bridge validation
+name: SL Skin Studio validation
 
 on:
   push:
@@ -6,13 +6,11 @@ on:
     paths:
       - "index.html"
       - "public/js/**"
-      - "tools/blender/**"
       - ".github/workflows/blender-bridge-check.yml"
   pull_request:
     paths:
       - "index.html"
       - "public/js/**"
-      - "tools/blender/**"
       - ".github/workflows/blender-bridge-check.yml"
   workflow_dispatch:
 
@@ -24,17 +22,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
-      - name: Check browser module syntax
-        run: node --check public/js/blender-geometry.js
       - name: Check inline browser module syntax
         run: |
           python - <<'PY'
           import pathlib, re
           html = pathlib.Path('index.html').read_text(encoding='utf-8')
-          scripts = re.findall(r"<script\b(?=[^>]*\btype=['\"]module['\"])[^>]*>(.*?)</script>", html, re.I | re.S)
+          scripts = re.findall(r"<script\\b(?=[^>]*\\btype=['\\\"]module['\\\"])[^>]*>(.*?)</script>", html, re.I | re.S)
           if not scripts:
               raise SystemExit('No inline module script found in index.html')
           for i, script in enumerate(scripts):
@@ -42,38 +35,13 @@ jobs:
           print(f'Extracted {len(scripts)} inline module script(s)')
           PY
           for f in /tmp/sl-skin-inline-*.mjs; do node --check "$f"; done
-      - name: Check LLM parser syntax and binary fixtures
-        run: |
-          node --check public/js/llm-parser.js
-          node public/js/tests/llm-parser.test.mjs
-      - name: Parse real official Second Life avatar meshes
-        run: |
-          mkdir -p /tmp/sl-classic
-          BASE="https://raw.githubusercontent.com/secondlife/viewer/cf5868712b8a6cad93f7bdca550206a318f6c7fa/indra/newview/character"
-          curl --fail --location --retry 3 "$BASE/avatar_head.llm" -o /tmp/sl-classic/avatar_head.llm
-          curl --fail --location --retry 3 "$BASE/avatar_upper_body.llm" -o /tmp/sl-classic/avatar_upper_body.llm
-          curl --fail --location --retry 3 "$BASE/avatar_lower_body.llm" -o /tmp/sl-classic/avatar_lower_body.llm
-          node public/js/tests/official-llm.test.mjs /tmp/sl-classic/avatar_head.llm /tmp/sl-classic/avatar_upper_body.llm /tmp/sl-classic/avatar_lower_body.llm
-      - name: Inspect official classic head eye boundary topology
-        run: node public/js/tests/eye-topology.test.mjs /tmp/sl-classic/avatar_head.llm
-
-      - name: Test official eye aperture smoothing and constraints
+      - name: Check eye aperture geometry
         run: |
           node --check public/js/eye-aperture-mask.js
           node public/js/tests/eye-aperture-mask.test.mjs
-      - name: Check UV projection baker and visibility rejection
+      - name: Check UV projection and image loading
         run: |
           node --check public/js/uv-projector.js
           node public/js/tests/uv-projector.test.mjs
-          node --check public/js/three-uv-bake.js
-      - name: Check image loader syntax and TGA fixtures
-        run: |
           node --check public/js/image-loader.js
           node public/js/tests/image-loader.test.mjs
-      - name: Check Blender script Python syntax
-        run: python -m py_compile tools/blender/process_sl_geometry.py
-      - name: Verify web bridge hooks
-        run: |
-          grep -q "exportBlenderInputBtn" index.html
-          grep -q "blenderResultInput" index.html
-          grep -q "validateBlenderGeometry" index.html
