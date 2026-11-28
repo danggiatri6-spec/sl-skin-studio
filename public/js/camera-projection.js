@@ -1,20 +1,27 @@
-// Fits an orthographic affine camera to 3D SL mesh landmarks and photo points.
-// This is a calibrated projection, not a 2D face warp: all UV texels sample the
-// same projected 3D surface, preserving the official mesh UV layout.
-function solve4(A, b) {
-  const M=A.map((row,i)=>[...row,b[i]]);
-  for(let c=0;c<4;c++){
-    let p=c;
-    for(let r=c+1;r<4;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;
-    if(Math.abs(M[p][c])<1e-12)throw new Error('Camera fit is rank-deficient');
-    [M[c],M[p]]=[M[p],M[c]];
-    const d=M[c][c];for(let j=c;j<=4;j++)M[c][j]/=d;
-    for(let r=0;r<4;r++)if(r!==c){const f=M[r][c];for(let j=c;j<=4;j++)M[r][j]-=f*M[c][j];}
-  }
-  return M.map(r=>r[4]);
-}
+// Fits a physically constrained orthographic camera to SL mesh landmarks.
+// The two image axes are orthogonal and share one scale: no independent X/Y stretch
+// or shear is permitted. The official SL UV coordinates remain unchanged.
 function dot(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
 function normalize(v){const n=Math.hypot(...v);return n>1e-10?v.map(x=>x/n):null;}
+
+function orthographicRows(c00,c01,c02,c10,c11,c12) {
+  const g00=c00*c00+c01*c01+c02*c02;
+  const g01=c00*c10+c01*c11+c02*c12;
+  const g11=c10*c10+c11*c11+c12*c12;
+  const theta=0.5*Math.atan2(2*g01,g00-g11);
+  const e0=[Math.cos(theta),Math.sin(theta)];
+  const e1=[-e0[1],e0[0]];
+  const l0=e0[0]*e0[0]*g00+2*e0[0]*e0[1]*g01+e0[1]*e0[1]*g11;
+  const l1=e1[0]*e1[0]*g00+2*e1[0]*e1[1]*g01+e1[1]*e1[1]*g11;
+  if(!Number.isFinite(l0)||!Number.isFinite(l1)||Math.min(l0,l1)<1e-10) {
+    throw new Error('Orthographic camera fit is rank-deficient');
+  }
+  const a=e0[0]/Math.sqrt(l0),b=e0[1]/Math.sqrt(l0);
+  const c=e1[0]/Math.sqrt(l1),d=e1[1]/Math.sqrt(l1);
+  const rowX=[a*c00+b*c10,a*c01+b*c11,a*c02+b*c12];
+  const rowY=[c*c00+d*c10,c*c01+d*c11,c*c02+d*c12];
+  return {rowX,rowY,singularValues:[Math.sqrt(l0),Math.sqrt(l1)]};
+}
 
 export function fitOrthographicPhotoCamera(mesh, bindings, photoPoints, landmarkWeights={}) {
   const samples=[];
@@ -27,30 +34,44 @@ export function fitOrthographicPhotoCamera(mesh, bindings, photoPoints, landmark
     samples.push({id,p:b.position,n:normal,x:photo.x,y:photo.y,baseWeight:Math.max(0.05,landmarkWeights[id]??1)});
   }
   if(samples.length<6)throw new Error(`Only ${samples.length} valid 3D/photo landmarks; at least 6 are required`);
-  const fit=(target,robust)=>{
-    const A=Array.from({length:4},()=>[0,0,0,0]),b=[0,0,0,0];
-    for(let q=0;q<samples.length;q++){
-      const s=samples[q],v=[...s.p,1],w=s.baseWeight*robust[q];
-      for(let r=0;r<4;r++){b[r]+=w*v[r]*target(s);for(let c=0;c<4;c++)A[r][c]+=w*v[r]*v[c];}
+
+  let robust=new Array(samples.length).fill(1),fit=null;
+  for(let iter=0;iter<6;iter++){
+    let sw=0,px=[0,0,0],qx=0,qy=0;
+    for(let i=0;i<samples.length;i++){
+      const s=samples[i],w=s.baseWeight*robust[i];sw+=w;
+      for(let k=0;k<3;k++)px[k]+=s.p[k]*w;
+      qx+=s.x*w;qy+=s.y*w;
     }
-    const scale=Math.max(...A.map((r,i)=>Math.abs(r[i])),1);
-    for(let i=0;i<4;i++)A[i][i]+=scale*1e-10;
-    return solve4(A,b);
-  };
-  let robust=new Array(samples.length).fill(1),cx,cy;
-  for(let iter=0;iter<5;iter++){
-    cx=fit(s=>s.x,robust);cy=fit(s=>s.y,robust);
-    const errors=samples.map(s=>Math.hypot(
-      cx[0]*s.p[0]+cx[1]*s.p[1]+cx[2]*s.p[2]+cx[3]-s.x,
-      cy[0]*s.p[0]+cy[1]*s.p[1]+cy[2]*s.p[2]+cy[3]-s.y));
+    px=px.map(v=>v/sw);qx/=sw;qy/=sw;
+    let c00=0,c01=0,c02=0,c10=0,c11=0,c12=0,denom=0;
+    for(let i=0;i<samples.length;i++){
+      const s=samples[i],w=s.baseWeight*robust[i];
+      const p=s.p.map((v,k)=>v-px[k]),x=s.x-qx,y=s.y-qy;
+      c00+=w*x*p[0];c01+=w*x*p[1];c02+=w*x*p[2];
+      c10+=w*y*p[0];c11+=w*y*p[1];c12+=w*y*p[2];
+      denom+=w*dot(p,p);
+    }
+    const polar=orthographicRows(c00,c01,c02,c10,c11,c12);
+    const scale=(polar.singularValues[0]+polar.singularValues[1])/denom;
+    if(!Number.isFinite(scale)||scale<=0)throw new Error('Invalid orthographic camera scale');
+    const tx=qx-scale*dot(polar.rowX,px),ty=qy-scale*dot(polar.rowY,px);
+    fit={rowX:polar.rowX,rowY:polar.rowY,scale,tx,ty,center: px};
+    const errors=samples.map(s=>{
+      const x=scale*dot(polar.rowX,s.p)+tx-s.x;
+      const y=scale*dot(polar.rowY,s.p)+ty-s.y;
+      return Math.hypot(x,y);
+    });
     const sorted=[...errors].sort((a,b)=>a-b),median=sorted[Math.floor(sorted.length/2)];
     const cutoff=Math.max(2,median*2.5);
     robust=errors.map(e=>e<=cutoff?1:cutoff/e);
   }
+
   const residuals=samples.map(s=>({
     id:s.id,
-    errorPx:Math.hypot(cx[0]*s.p[0]+cx[1]*s.p[1]+cx[2]*s.p[2]+cx[3]-s.x,
-                       cy[0]*s.p[0]+cy[1]*s.p[1]+cy[2]*s.p[2]+cy[3]-s.y)
+    errorPx:Math.hypot(
+      fit.scale*dot(fit.rowX,s.p)+fit.tx-s.x,
+      fit.scale*dot(fit.rowY,s.p)+fit.ty-s.y)
   }));
   const rms=Math.sqrt(residuals.reduce((sum,r)=>sum+r.errorPx*r.errorPx,0)/residuals.length);
   let outward=[0,0,0];
@@ -61,14 +82,13 @@ export function fitOrthographicPhotoCamera(mesh, bindings, photoPoints, landmark
   const projected=new Float32Array(mesh.vertexCount*3);
   let maxFacing=-Infinity;
   for(let i=0;i<mesh.vertexCount;i++){
-    const x=mesh.positions[i*3],y=mesh.positions[i*3+1],z=mesh.positions[i*3+2];
-    const facing=dot([x,y,z],outward);
-    projected[i*3]=cx[0]*x+cx[1]*y+cx[2]*z+cx[3];
-    projected[i*3+1]=cy[0]*x+cy[1]*y+cy[2]*z+cy[3];
+    const p=[mesh.positions[i*3],mesh.positions[i*3+1],mesh.positions[i*3+2]];
+    const facing=dot(p,outward);
+    projected[i*3]=fit.scale*dot(fit.rowX,p)+fit.tx;
+    projected[i*3+1]=fit.scale*dot(fit.rowY,p)+fit.ty;
     projected[i*3+2]=facing;
     if(facing>maxFacing)maxFacing=facing;
   }
-  // Outward-facing surface points toward the camera and must have the smallest depth.
   for(let i=0;i<mesh.vertexCount;i++)projected[i*3+2]=maxFacing-projected[i*3+2]+1;
 
   const triangleMask=new Uint8Array(mesh.triangleCount);
@@ -80,7 +100,11 @@ export function fitOrthographicPhotoCamera(mesh, bindings, photoPoints, landmark
     }
     triangleMask[t]=facing>0.12?1:0;
   }
-  return {projected,triangleMask,rmsPx:rms,landmarkCount:samples.length,
-    residuals, cameraNormal:outward, coefficients:{x:cx,y:cy},
-    visibleTriangles:triangleMask.reduce((a,b)=>a+b,0)};
+  return {
+    projected,triangleMask,rmsPx:rms,landmarkCount:samples.length,residuals,
+    cameraNormal:outward,scale:fit.scale,
+    coefficients:{x:[fit.scale*fit.rowX[0],fit.scale*fit.rowX[1],fit.scale*fit.rowX[2],fit.tx],
+      y:[fit.scale*fit.rowY[0],fit.scale*fit.rowY[1],fit.scale*fit.rowY[2],fit.ty]},
+    visibleTriangles:triangleMask.reduce((a,b)=>a+b,0)
+  };
 }
