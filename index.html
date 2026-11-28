@@ -4091,6 +4091,7 @@
 
           const shadowDepth = Math.max(0, l2 - l1);
           const shadowLift = Math.min(10, shadowDepth * .38) * underEye * skin;
+          let pixelChanged = false;
           for (let k = 0; k < 3; k++) {
             const original = faceRgbBuf[o + k];
             const detail = original - soft[o + k];
@@ -4099,15 +4100,16 @@
             value += shadowLift;
             const next = clamp(value, 0, 255);
             const d = Math.abs(next - original);
-            if (d > 1.5) changed++;
+            if (d > 1.5) pixelChanged = true;
             deltaSum += d;
             maxDelta = Math.max(maxDelta, d);
             faceRgbBuf[o + k] = next;
           }
+          if (pixelChanged) changed++;
         }
       }
       state.uvBeautyStats = {
-        changedPct: (100 * changed / Math.max(1, total * 3)).toFixed(1),
+        changedPct: (100 * changed / Math.max(1, total)).toFixed(1),
         meanDelta: (deltaSum / Math.max(1, total * 3)).toFixed(2),
         maxDelta: Math.round(maxDelta)
       };
