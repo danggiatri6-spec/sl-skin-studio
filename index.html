@@ -1559,16 +1559,26 @@
 
       const geometricData = softCtx.getImageData(0, 0, pw, ph).data;
       const maskFloat = new Float32Array(pw * ph);
-      // 先合并几何脸型与语义分割，再对“最终合成蒙版”做轻量羽化。
-      // 旧流程只羽化 FaceMesh 椭圆，却直接乘未经羽化的语义蒙版，
-      // 会在发际线、太阳穴和下颌边缘重新形成硬边/锯齿。
+      // 语义分割属于辅助约束，不能让错误类别/低置信度结果把整张脸全部清空。
+      // 先测量几何脸型覆盖率与语义交集覆盖率；交集异常偏低时回退到几何蒙版。
       const combinedCanvas = makeCanvas(pw, ph);
       const combinedCtx = combinedCanvas.getContext('2d', { willReadFrequently: true });
       const combinedImage = combinedCtx.createImageData(pw, ph);
       const cd = combinedImage.data;
+      let geometryCoverage = 0;
+      let semanticIntersection = 0;
+      const hasSemanticMask = !!(state.photoSemanticFaceMaskData && state.photoSemanticFaceMaskData.length === maskFloat.length);
       for (let i = 0; i < maskFloat.length; i++) {
         const geometricAlpha = geometricData[i * 4 + 3] / 255;
-        const semanticAlpha = state.photoSemanticFaceMaskData ? clamp(state.photoSemanticFaceMaskData[i], 0, 1) : 1;
+        const semanticAlpha = hasSemanticMask ? clamp(state.photoSemanticFaceMaskData[i], 0, 1) : 1;
+        geometryCoverage += geometricAlpha;
+        semanticIntersection += geometricAlpha * semanticAlpha;
+      }
+      const semanticCoverageRatio = geometryCoverage > 0 ? semanticIntersection / geometryCoverage : 0;
+      const rejectSemanticMask = hasSemanticMask && semanticCoverageRatio < 0.32;
+      for (let i = 0; i < maskFloat.length; i++) {
+        const geometricAlpha = geometricData[i * 4 + 3] / 255;
+        const semanticAlpha = (hasSemanticMask && !rejectSemanticMask) ? clamp(state.photoSemanticFaceMaskData[i], 0, 1) : 1;
         let alpha = geometricAlpha * semanticAlpha;
         if (state.photoMaskEdits && state.photoMaskEdits.length === maskFloat.length) {
           if (state.photoMaskEdits[i] < 0) alpha = 0;
@@ -1579,10 +1589,9 @@
         cd[o] = cd[o + 1] = cd[o + 2] = 255;
         cd[o + 3] = Math.round(alpha * 255);
       }
+      state.photoFaceMaskFallback = rejectSemanticMask;
       combinedCtx.putImageData(combinedImage, 0, 0);
 
-      // 最后对交集蒙版做 1.6px 的亚像素级柔化，避免语义分割边界生硬；
-      // 不扩大脸型轮廓，不做大半径模糊，尽量保住颧骨、下颌和发际线位置。
       const featherCanvas = makeCanvas(pw, ph);
       const featherCtx = featherCanvas.getContext('2d', { willReadFrequently: true });
       featherCtx.filter = 'blur(1.6px)';
@@ -4196,7 +4205,11 @@
       }
       try {
         bakeAllTextures();
-        setStatus('照片 UV 烘焙完成；' + (state.photoLandmarksSource === 'mediapipe' ? 'MediaPipe 五官关键点已就绪' : '使用备用几何关键点，可继续校准'));
+        const uvPixels = state.independentUvMaskData.reduce((n, alpha) => n + (alpha > 0.02 ? 1 : 0), 0);
+        const maskNote = state.photoFaceMaskFallback ? '语义蒙版覆盖异常，已回退几何脸型蒙版；' : '';
+        setStatus(uvPixels > 0
+          ? `照片 UV 烘焙完成：${uvPixels.toLocaleString()} 个有效 UV 像素；${maskNote}${state.photoLandmarksSource === 'mediapipe' ? 'MediaPipe 五官关键点已就绪' : '使用备用几何关键点，可继续校准'}`
+          : '烘焙未生成有效脸部像素：请检查脸部蒙版与控制点映射');
       } catch (err) {
         console.error('照片已载入，但 UV 贴图计算失败:', err);
         renderPhotoSpaceCanvas();
