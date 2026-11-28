@@ -4219,14 +4219,16 @@
           '- No background, no hair, no clothes, no photo frame, no labels, no additional files.',
           '- Output one 1024 × 1024 PNG only.'
         ].join('\\n');
-        Promise.resolve(photoBlob(state.photoCanvas)).then(blob => {
+        // Prompt 必须在用户点击的同步事件中首先触发下载，避免浏览器拦截第二个下载。
+        downloadBlob(new Blob([prompt], {type:'text/plain;charset=utf-8'}), 'PROMPT.txt');
+        setStatus('PROMPT.txt 已生成；正在准备 reference_photo.png…');
+        photoBlob(state.photoCanvas).then(blob => {
           if (!blob) throw new Error('照片 PNG 编码失败');
           downloadBlob(blob, 'reference_photo.png');
-          downloadBlob(new Blob([prompt], {type:'text/plain;charset=utf-8'}), 'PROMPT.txt');
-          setStatus('AI 工作包已导出：仅包含 reference_photo.png 和 PROMPT.txt');
+          setStatus('已生成 PROMPT.txt 和 reference_photo.png。如浏览器询问多个下载权限，请选择允许。');
         }).catch(err => {
-          console.error('AI 工作包导出失败:', err);
-          setStatus('导出失败：' + (err?.message || '无法生成照片文件'));
+          console.error('照片导出失败:', err);
+          setStatus('PROMPT.txt 已生成；照片导出失败：' + (err?.message || '未知错误'));
         });
       });
 
