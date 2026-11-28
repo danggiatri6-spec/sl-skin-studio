@@ -343,10 +343,13 @@
             <option value="base">查看：校色底图</option>
             <option value="mapped">查看：纯照片映射</option>
             <option value="difference">查看：融合改变量热图</option>
+            <option value="normal">查看：Normal 微细法线</option>
+            <option value="specular">查看：Specular 高光强度</option>
             <option value="ai">查看：AI 受限重绘结果</option>
           </select>
           <input id="aiTextureInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
           <button id="exportAiKitBtn" class="px-2 py-1 rounded bg-violet-900/70 hover:bg-violet-800 border border-violet-700 text-[10px] text-violet-100 cursor-pointer">导出 AI 工作包</button>
+          <button id="exportMaterialSetBtn" class="px-2 py-1 rounded bg-emerald-900/70 hover:bg-emerald-800 border border-emerald-700 text-[10px] text-emerald-100 cursor-pointer">导出 Base / Normal / Specular</button>
           <button id="exportTopologyBtn" class="px-2 py-1 rounded bg-cyan-900/70 hover:bg-cyan-800 border border-cyan-700 text-[10px] text-cyan-100 cursor-pointer">导出头模拓扑分区</button>
           <button id="importAiTextureBtn" class="px-2 py-1 rounded bg-violet-900/70 hover:bg-violet-800 border border-violet-700 text-[10px] text-violet-100 cursor-pointer">导入 AI 结果</button>
           <button id="applyAiTextureBtn" disabled class="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-500 cursor-not-allowed">采用受限结果</button>
@@ -610,6 +613,9 @@
       // 非破坏性纹理层：底图、纯照片映射层、最终融合层彼此独立
       syncedHeadBaseTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
       mappedFaceTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
+      // 派生材质层：Normal 只提取微细高频纹理，不把照片大面积明暗误当成几何；Specular 为保守强度图。
+      headNormalTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
+      headSpecularTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
       blendDifferenceTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
       // AI 结果先作为候选层导入；受限合成层独立保存，不覆盖传统烘焙结果
       aiCandidateTexture: makeCanvas(TEX_SIZE, TEX_SIZE),
@@ -2193,6 +2199,9 @@
         const baseSrc = state.customHeadTemplate || state.baseTemplates.head;
         state.syncedHeadBaseTexture.getContext('2d').drawImage(baseSrc, 0, 0, TEX_SIZE, TEX_SIZE);
         state.mappedFaceTexture.getContext('2d').clearRect(0, 0, TEX_SIZE, TEX_SIZE);
+        const neutral=state.headNormalTexture.getContext('2d').createImageData(TEX_SIZE,TEX_SIZE),specClear=state.headSpecularTexture.getContext('2d').createImageData(TEX_SIZE,TEX_SIZE);
+        for(let p=0;p<TEX_SIZE*TEX_SIZE;p++){const o=p*4;neutral.data[o]=128;neutral.data[o+1]=128;neutral.data[o+2]=255;neutral.data[o+3]=255;specClear.data[o+3]=255;}
+        state.headNormalTexture.getContext('2d').putImageData(neutral,0,0);state.headSpecularTexture.getContext('2d').putImageData(specClear,0,0);
         state.blendDifferenceTexture.getContext('2d').clearRect(0, 0, TEX_SIZE, TEX_SIZE);
         state.aiCandidateTexture.getContext('2d').clearRect(0, 0, TEX_SIZE, TEX_SIZE);
         state.aiFinalTexture.getContext('2d').clearRect(0, 0, TEX_SIZE, TEX_SIZE);
@@ -2377,12 +2386,43 @@
       }
 
       state.finalTextures.head.getContext('2d').putImageData(outImg, 0, 0);
+      generateHeadMaterialMaps(outImg, uvMask);
       cmpCtx.putImageData(cmpImg, 0, 0);
       buildBlendDifferenceHeatmap(outImg.data, faceRgbBuf, uvMask);
 
       renderPhotoSpaceCanvas();
       renderMiddleUvPanel();
       updateThreeHeadTexture();
+    }
+
+    // 从最终 Base Skin 派生可选材质图。Normal 仅使用去除低频照明后的微细纹理，
+    // 不把脸颊/鼻梁等大范围明暗直接解释成骨骼或真实表面深度。
+    function generateHeadMaterialMaps(baseImage, faceMask) {
+      const src=baseImage.data,n=TEX_SIZE*TEX_SIZE,lum=new Float32Array(n),detail=new Float32Array(n);
+      for(let p=0,o=0;p<n;p++,o+=4)lum[p]=0.2126*src[o]+0.7152*src[o+1]+0.0722*src[o+2];
+      const at=(x,y)=>lum[Math.max(0,Math.min(TEX_SIZE-1,y))*TEX_SIZE+Math.max(0,Math.min(TEX_SIZE-1,x))];
+      // 低频局部平均作为照明基线；仅保留细节频段。
+      for(let y=0;y<TEX_SIZE;y++)for(let x=0;x<TEX_SIZE;x++){
+        let sum=0,count=0;
+        for(let oy=-4;oy<=4;oy+=2)for(let ox=-4;ox<=4;ox+=2){sum+=at(x+ox,y+oy);count++;}
+        const p=y*TEX_SIZE+x;detail[p]=lum[p]-sum/count;
+      }
+      const normal=state.headNormalTexture.getContext('2d').createImageData(TEX_SIZE,TEX_SIZE);
+      const spec=state.headSpecularTexture.getContext('2d').createImageData(TEX_SIZE,TEX_SIZE);
+      const nd=normal.data,sd=spec.data;
+      for(let y=0;y<TEX_SIZE;y++)for(let x=0;x<TEX_SIZE;x++){
+        const p=y*TEX_SIZE+x,o=p*4,mask=clamp(faceMask[p]||0,0,1);
+        if(mask<0.015){nd[o]=128;nd[o+1]=128;nd[o+2]=255;nd[o+3]=src[o+3];sd[o]=sd[o+1]=sd[o+2]=0;sd[o+3]=src[o+3];continue;}
+        const left=detail[y*TEX_SIZE+Math.max(0,x-1)],right=detail[y*TEX_SIZE+Math.min(TEX_SIZE-1,x+1)];
+        const up=detail[Math.max(0,y-1)*TEX_SIZE+x],down=detail[Math.min(TEX_SIZE-1,y+1)*TEX_SIZE+x];
+        const nx=-(right-left)*0.055,ny=-(down-up)*0.055,nz=1,len=Math.hypot(nx,ny,nz);
+        nd[o]=Math.round(128+127*nx/len);nd[o+1]=Math.round(128+127*ny/len);nd[o+2]=Math.round(128+127*nz/len);nd[o+3]=Math.round(mask*255);
+        const micro=Math.abs(detail[p]);
+        const intensity=clamp(42+micro*0.65+(lum[p]-128)*0.035,28,78);
+        sd[o]=sd[o+1]=sd[o+2]=Math.round(intensity);sd[o+3]=Math.round(mask*255);
+      }
+      state.headNormalTexture.getContext('2d').putImageData(normal,0,0);
+      state.headSpecularTexture.getContext('2d').putImageData(spec,0,0);
     }
 
     // 仅显示融合对照片层造成的颜色改变量；不参与导出与任何后续计算
@@ -2645,6 +2685,10 @@
         ctx.fillStyle = '#111827';
         ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
         ctx.drawImage(state.mappedFaceTexture, 0, 0);
+      } else if (slot === 'head' && state.activeTextureView === 'normal') {
+        ctx.drawImage(state.headNormalTexture, 0, 0);
+      } else if (slot === 'head' && state.activeTextureView === 'specular') {
+        ctx.drawImage(state.headSpecularTexture, 0, 0);
       } else if (slot === 'head' && state.activeTextureView === 'difference') {
         ctx.fillStyle = '#111827';
         ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
@@ -3962,6 +4006,16 @@
       });
 
       new ResizeObserver(fitUvView).observe(vp);
+
+      document.getElementById('exportMaterialSetBtn').addEventListener('click',()=>{
+        if(!state.photoPixels){setStatus('请先上传照片并完成面部映射，再导出材质组');return;}
+        const save=(canvas,name)=>{const a=document.createElement('a');a.download=name;a.href=canvas.toDataURL('image/png');a.click();};
+        const base=state.hasAiFinal?state.aiFinalTexture:state.finalTextures.head;
+        save(base,'sl_head_base_skin_1024.png');
+        setTimeout(()=>save(state.headNormalTexture,'sl_head_normal_microdetail_1024.png'),180);
+        setTimeout(()=>save(state.headSpecularTexture,'sl_head_specular_1024.png'),360);
+        setStatus('已导出 Base / Normal / Specular 三张 1024 PNG（Normal/Specular 为保守派生图）');
+      });
 
       // 7) 导出纯净 1024×1024 PNG（无控制点、热力图或标尺叠加）
       document.getElementById('exportPngBtn').addEventListener('click', () => {
