@@ -4076,7 +4076,19 @@
 
       // 左栏原照上直接拖拽青色左右鼻翼外缘点（对称联动）
       const alignCanvas = document.getElementById('alignCanvas');
+      const maskBrushPoint = e => {
+        if (!state.photoMaskEdits || !state.photoW || !state.photoH) return;
+        const rect=alignCanvas.getBoundingClientRect();
+        const cx=(e.clientX-rect.left)*(512/rect.width), cy=(e.clientY-rect.top)*(512/rect.height);
+        const tr=getPhotoCanvasTransform(), x=(cx-tr.ox)/tr.scale, y=(cy-tr.oy)/tr.scale, radius=state.maskBrushSize*0.5;
+        const x0=Math.max(0,Math.floor(x-radius)),x1=Math.min(state.photoW-1,Math.ceil(x+radius));
+        const y0=Math.max(0,Math.floor(y-radius)),y1=Math.min(state.photoH-1,Math.ceil(y+radius));
+        const value=state.maskBrushMode==='restore'?1:-1;
+        for(let py=y0;py<=y1;py++)for(let px=x0;px<=x1;px++){const dx=px-x,dy=py-y;if(dx*dx+dy*dy<=radius*radius)state.photoMaskEdits[py*state.photoW+px]=value;}
+        buildPhotoFaceOvalMask(); bakeAllTextures();
+      };
       alignCanvas.addEventListener('pointerdown', e => {
+        if (state.maskBrushActive) { e.preventDefault(); alignCanvas.setPointerCapture(e.pointerId); maskBrushPoint(e); return; }
         if (!state.photoControlPts || !document.getElementById('editPhotoNoseToggle').checked) return;
         const rect = alignCanvas.getBoundingClientRect();
         const cx = (e.clientX - rect.left) * (512 / rect.width);
@@ -4093,6 +4105,7 @@
         }
       });
       alignCanvas.addEventListener('pointermove', e => {
+        if (state.maskBrushActive && (e.buttons & 1)) { maskBrushPoint(e); return; }
         if (!state.draggingPhotoNoseId || !state.photoControlPts) return;
         const rect = alignCanvas.getBoundingClientRect();
         const cx = (e.clientX - rect.left) * (512 / rect.width);
