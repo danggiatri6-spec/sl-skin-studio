@@ -3608,7 +3608,8 @@
       mesh.userData.llm = {
         format:'Linden Binary Mesh 1.0', vertexCount, faceCount,
         hasWeights, hasDetailTexCoords, rotationOrder,
-        hasMorphPayload:true, morphApplied:false
+        hasMorphPayload:true, morphApplied:false,
+        position: [...position], rotation: [...rotation], scale: [...scale]
       };
       return mesh;
     }
