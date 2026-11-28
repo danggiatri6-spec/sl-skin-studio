@@ -442,7 +442,7 @@
           </button>
           <label class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-sky-300 cursor-pointer">
             导入模型
-            <input id="modelFileInput" type="file" accept=".llm,.dae,.glb,.gltf,.obj" class="hidden" />
+            <input id="modelFileInput" type="file" accept=".llm,.dae,.glb,.gltf,.obj,.fbx" class="hidden" />
           </label>
         </div>
       </div>
@@ -498,6 +498,7 @@
     import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+    import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
     import { validateBlenderGeometry, buildUvCoverageCanvas, makeBlenderInput } from './public/js/blender-geometry.js';
     import { parseLindenBinaryMeshData } from './public/js/llm-parser.js';
     import { loadImageFile } from './public/js/image-loader.js';
@@ -3752,6 +3753,11 @@
         } else if (ext === 'obj') {
           const text = await file.text();
           mountReal3DModel(new OBJLoader().parse(text), file.name);
+        } else if (ext === 'fbx') {
+          const buffer = await file.arrayBuffer();
+          mountReal3DModel(new FBXLoader().parse(buffer, ''), file.name);
+        } else {
+          throw new Error('不支持的模型格式：' + ext);
         }
         setStatus(`已加载本地模型: ${file.name}`);
       } catch (err) {
