@@ -72,7 +72,8 @@ export function extractGeometricBoundaryLoops(mesh, epsilon = 1e-5) {
       centroid: ['x', 'y', 'z'].map(k => verts.reduce((s, p) => s + p[k], 0) / verts.length),
       bounds3d: { x: xyz('x'), y: xyz('y'), z: xyz('z') },
       uvBounds: allUv.length ? { u: bounds(allUv, 'u'), v: bounds(allUv, 'v') } : null,
-      uvVariantCount: allUv.length
+      uvVariantCount: allUv.length,
+      vertices: verts.map(v => ({ x: v.x, y: v.y, z: v.z, uv: v.uv }))
     });
   }
   components.sort((a, b) => b.edgeCount - a.edgeCount);
