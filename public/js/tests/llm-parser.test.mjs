@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { parseLindenBinaryMeshData } from '../llm-parser.js';
 
-function makeFixture({ withWeights = false, withMorph = false } = {}) {
+function makeFixture({ withWeights = false, withMorph = false, withRemaps = false } = {}) {
   const chunks = [];
   const pushBytes = bytes => chunks.push(Buffer.from(bytes));
   const u8 = v => { const b = Buffer.alloc(1); b.writeUInt8(v); pushBytes(b); };
@@ -30,6 +30,7 @@ function makeFixture({ withWeights = false, withMorph = false } = {}) {
     for (const v of [0.1,0.2,0.3, 0,0,1, 1,0,0, 0.4,0.5]) f32(v);
   }
   fixed('End Morphs');
+  if (withRemaps) { i32(1); i32(0); i32(2); }
   const all = Buffer.concat(chunks);
   return all.buffer.slice(all.byteOffset, all.byteOffset + all.byteLength);
 }
@@ -40,10 +41,11 @@ assert.equal(base.faceCount, 1);
 assert.equal(base.morphTargets.length, 0);
 assert.equal(base.bytesRead, base.byteLength);
 
-const weighted = parseLindenBinaryMeshData(makeFixture({ withWeights: true, withMorph: true }));
+const weighted = parseLindenBinaryMeshData(makeFixture({ withWeights: true, withMorph: true, withRemaps: true }));
 assert.deepEqual(weighted.jointNames, ['mPelvis']);
 assert.equal(weighted.morphTargets.length, 1);
 assert.equal(weighted.morphTargets[0].name, 'Wide_Nose');
+assert.deepEqual(weighted.remaps, [[0, 2]]);
 assert.deepEqual([...weighted.morphTargets[0].vertexIndices], [1]);
 assert.deepEqual([...weighted.morphTargets[0].coords].map(v => Number(v.toFixed(5))), [0.1,0.2,0.3]);
 assert.equal(weighted.bytesRead, weighted.byteLength);
