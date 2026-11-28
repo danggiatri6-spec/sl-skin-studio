@@ -37,7 +37,10 @@ jobs:
           curl --fail --location --retry 3 "$BASE/avatar_lower_body.llm" -o public/models/secondlife-classic/avatar_lower_body.llm
           curl --fail --location --retry 3 "$BASE/avatar_lad.xml" -o public/models/secondlife-classic/avatar_lad.xml
           curl --fail --location --retry 3 "$BASE/avatar_skeleton.xml" -o public/models/secondlife-classic/avatar_skeleton.xml
-          printf '%s\n' "Source: https://github.com/secondlife/viewer/tree/develop/indra/newview/character" "Classic Linden avatar resources. The .llm head mesh is parsed by the app's native LLM loader." > public/models/secondlife-classic/SOURCE.txt
+          printf '%s\n' "Source: https://github.com/secondlife/viewer/tree/develop/indra/newview/character" "Pinned source commit: cf5868712b8a6cad93f7bdca550206a318f6c7fa" "Classic Linden avatar resources. The .llm head mesh is parsed by the app's native LLM loader." > public/models/secondlife-classic/SOURCE.txt
+      - name: Parse and validate official SL head mesh
+        run: |
+          node --input-type=module -e "import {readFileSync} from 'node:fs'; import {parseLindenMesh} from './public/js/sl-avatar-mesh.js'; const b=readFileSync('public/models/secondlife-classic/avatar_head.llm'); const ab=b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength); const m=parseLindenMesh(ab); if(m.vertexCount<100 || m.triangleCount<100) throw new Error('Unexpectedly small classic head mesh'); const badUv=[...m.uvs].filter(v=>v<0 || v>1).length; if(badUv) throw new Error('Head mesh contains UVs outside 0..1: '+badUv); console.log(JSON.stringify({vertices:m.vertexCount,triangles:m.triangleCount,uvCount:m.uvs.length/2,source:'official Linden Lab viewer'},null,2));"
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
