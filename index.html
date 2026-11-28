@@ -149,6 +149,7 @@
         </div>
         <div class="flex items-center gap-2">
           <button id="beautyApplyBtn" class="flex-1 px-2 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-[10px] text-white cursor-pointer">应用美颜并重算贴图</button>
+          <button id="beautyCompareBtn" class="px-2 py-1.5 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-200 cursor-pointer">查看原图</button>
           <button id="beautyResetBtn" class="px-2 py-1.5 rounded bg-slate-800 border border-slate-700 text-[10px] text-slate-200 cursor-pointer">恢复原图</button>
         </div>
         <div class="flex items-center justify-between text-[9px] text-slate-500">
@@ -678,6 +679,7 @@
       photoOriginalPixels: null,
       photoRetouchCanvas: null,
       photoRetouchActive: false,
+      photoRetouchPreviewOriginal: false,
       photoW: 0,
       photoH: 0,
       photoLandmarks: null, // 468 点（像素坐标）
@@ -2864,7 +2866,7 @@
 
       const { scale, ox, oy } = getPhotoCanvasTransform();
       const analysisCanvas = getPhotoAnalysisCanvas(state.photoAnalysisMode);
-      const displayPhoto = state.photoAnalysisMode === 'photo' && state.photoRetouchActive && state.photoRetouchCanvas
+      const displayPhoto = state.photoAnalysisMode === 'photo' && state.photoRetouchActive && state.photoRetouchCanvas && !state.photoRetouchPreviewOriginal
         ? state.photoRetouchCanvas : (analysisCanvas || state.photoCanvas);
       ctx.drawImage(displayPhoto, ox, oy, state.photoW * scale, state.photoH * scale);
       if(state.photoAnalysisMode==='depth' && state.photoLandmarksSource!=='mediapipe'){
@@ -3959,7 +3961,9 @@
       bctx.drawImage(srcCanvas,0,0); bctx.filter='none';
       const blurred=bctx.getImageData(0,0,w,h).data;
       const output=new ImageData(new Uint8ClampedArray(source),w,h),dst=output.data;
-      const mask=state.photoSemanticFaceMaskData || state.photoFaceMaskData;
+      let mask=state.photoSemanticFaceMaskData;
+      if(!mask || mask.length!==n) mask=state.photoFaceMaskData;
+      if(!mask || mask.length!==n) mask=null;
       const lms=state.photoLandmarks;
       const landmarkBounds=lms&&lms.length?{
         minX:Math.min(...lms.map(q=>q.x*w)),maxX:Math.max(...lms.map(q=>q.x*w)),
@@ -3999,8 +4003,12 @@
         const wrinkleMask=smoothstep(2.5,18,localDiff)*(1-edge*.68);
         const smoothAmt=skin*Math.min(.52,smooth*.42+wrinkle*wrinkleMask*.38);
         // 色斑以局部色度异常为主进行修复，尽量保留亮度和大尺度明暗。
-        const chroma=Math.hypot((source[o]-blurred[o])-(source[o+1]-blurred[o+1]),(source[o+2]-blurred[o+2]));
-        const spotAmt=skin*spots*smoothstep(10,38,chroma)*.58;
+        const chromaResidual=Math.hypot(
+          (source[o]-source[o+2])-(blurred[o]-blurred[o+2]),
+          (source[o+1]-source[o+2])-(blurred[o+1]-blurred[o+2])
+        );
+        const spotContrast=Math.max(localDiff*0.72,chromaResidual*0.9);
+        const spotAmt=skin*spots*smoothstep(7,25,spotContrast)*.42;
         let bagAmt=0,troughAmt=0;
         for(const z of eyeZones){
           const d=Math.hypot((x-z.cx)/z.rx,(y-z.cy)/z.ry);
@@ -4014,8 +4022,9 @@
           const chromaBlend=spotAmt*.42;
           v=v*(1-chromaBlend)+blurred[o+k]*chromaBlend;
           // 眼袋/泪沟只做低幅度局部提亮，不改动眼睛轮廓或关键点。
-          const lift=(bagAmt*.055+troughAmt*.075)*skin;
-          v=v+(255-v)*lift;
+          const shadowDepth=Math.max(0,blurLum-origLum);
+          const localShadowLift=Math.min(13,shadowDepth*0.48)*(bagAmt*.62+troughAmt*.78)*skin;
+          v+=localShadowLift;
           dst[o+k]=clamp(v,0,255);
         }
         dst[o+3]=source[o+3];
@@ -4024,6 +4033,8 @@
       state.photoRetouchCanvas=makeCanvas(w,h);
       state.photoRetouchCanvas.getContext('2d').putImageData(output,0,0);
       state.photoRetouchActive=true;
+      state.photoRetouchPreviewOriginal=false;
+      document.getElementById('beautyCompareBtn').textContent='查看原图';
       state.photoAnalysisCanvases={};
       bakeAllTextures();
       renderPhotoSpaceCanvas();
@@ -4037,6 +4048,8 @@
       state.photoRetouchCanvas=makeCanvas(state.photoW,state.photoH);
       state.photoRetouchCanvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(state.photoOriginalPixels),state.photoW,state.photoH),0,0);
       state.photoRetouchActive=false;
+      state.photoRetouchPreviewOriginal=false;
+      document.getElementById('beautyCompareBtn').textContent='查看原图';
       state.photoAnalysisCanvases={};
       bakeAllTextures();renderPhotoSpaceCanvas();
       document.getElementById('beautyStatus').textContent='已恢复原始照片';
@@ -4098,6 +4111,12 @@
         });
       });
       document.getElementById('beautyApplyBtn').addEventListener('click',applyLocalBeauty);
+      document.getElementById('beautyCompareBtn').addEventListener('click',()=>{
+        if(!state.photoRetouchActive){setStatus('请先应用美颜，再与原图对比');return;}
+        state.photoRetouchPreviewOriginal=!state.photoRetouchPreviewOriginal;
+        document.getElementById('beautyCompareBtn').textContent=state.photoRetouchPreviewOriginal?'查看美颜':'查看原图';
+        renderPhotoSpaceCanvas();
+      });
       document.getElementById('beautyResetBtn').addEventListener('click',resetLocalBeauty);
 
       photoInput.addEventListener('change', e => {
