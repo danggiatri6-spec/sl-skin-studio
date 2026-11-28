@@ -54,3 +54,8 @@ jobs:
         run: |
           node --check public/js/arap-mesh.js
           node public/js/tests/arap-mesh.test.mjs
+
+      - name: Check native Second Life avatar mesh parser
+        run: |
+          node --check public/js/sl-avatar-mesh.js
+          node public/js/tests/sl-avatar-mesh.test.mjs
