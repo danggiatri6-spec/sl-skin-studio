@@ -2606,6 +2606,7 @@
 
       const uvPts = getEffectiveUvPts();
       const simPairs = CONTROL_POINTS_SPEC.map(s => ({
+        id: s.id,
         u: uvPts[s.id].u, v: uvPts[s.id].v,
         x: state.photoControlPts[s.id].x, y: state.photoControlPts[s.id].y,
         w: s.w
