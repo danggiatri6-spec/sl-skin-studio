@@ -249,8 +249,8 @@ export function solveBilinearConstrainedArap({vertices,referenceVertices=vertice
 }
 
 // Convenience adapter for the studio's regular UV grid. It extracts one compact
-// eye-region patch, triangulates each quad, inserts the photo/UV landmarks as
-// actual vertices, pins the patch boundary, and returns the solved grid samples.
+// eye-region patch, triangulates each quad, imposes exact bilinear landmark
+// constraints, pins the patch boundary, and returns the solved grid samples.
 export function solveArapGridPatch({
   gridX,gridY,gridCols,gridRows,
   uvMinU,uvMaxU,uvMinV,uvMaxV,
