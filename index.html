@@ -375,7 +375,7 @@
             <span class="text-pink-300">拖拽编辑</span>
           </label>
           <label class="flex items-center gap-1 cursor-pointer">
-            <input id="mirrorEditToggle" type="checkbox" checked class="rounded accent-violet-400" />
+            <input id="mirrorEditToggle" type="checkbox" class="rounded accent-violet-400" />
             <span>对称</span>
           </label>
           <button id="saveUvPtsDefaultBtn" class="px-2 py-0.5 rounded bg-emerald-800 hover:bg-emerald-700 border border-emerald-600 text-[10px] text-white cursor-pointer">
@@ -4999,10 +4999,15 @@
       document.getElementById('saveUvPtsDefaultBtn').addEventListener('click', () => {
         saveCurrentUvPtsAsDefault();
       });
+      document.getElementById('mirrorEditToggle').addEventListener('change', () => {
+        renderMiddleUvPanel();
+        bakeAllTextures();
+      });
 
       document.getElementById('resetUvPtsBtn').addEventListener('click', () => {
         if (!confirm('恢复程序内置的初始控制点？这不会删除已保存的本机默认点。')) return;
         state.targetUvPts = createDefaultUvPts();
+        try { localStorage.removeItem(UV_DEFAULT_STORAGE_KEY); } catch (err) { console.warn(err); }
         state.noseWidthOffsetPx = 0;
         document.getElementById('noseWidthOffsetSlider').value = 0;
         document.getElementById('noseWidthOffsetVal').textContent = '0px';
