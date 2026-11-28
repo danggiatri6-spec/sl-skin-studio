@@ -474,6 +474,21 @@
           <span id="modelInfoText" class="text-slate-400 font-mono truncate max-w-[150px]">未加载网格</span>
         </div>
       </div>
+      <div class="shrink-0 p-2 border-t border-violet-500/30 bg-slate-950/95 space-y-2 text-[10px]">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-violet-300">Blender 几何分析桥接</span>
+          <span id="blenderGeometryStatus" class="text-slate-500">未导入分析数据</span>
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="exportBlenderInputBtn" class="rounded bg-violet-700 hover:bg-violet-600 px-2 py-1.5 text-white disabled:opacity-40" disabled>导出 Blender 输入 JSON</button>
+          <label class="rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2 py-1.5 text-center text-violet-200 cursor-pointer">导入 Blender 结果
+            <input id="blenderResultInput" type="file" accept=".json,application/json" class="hidden" />
+          </label>
+        </div>
+        <canvas id="blenderUvPreview" width="256" height="256" class="hidden w-full max-h-36 object-contain rounded border border-slate-800 bg-slate-950"></canvas>
+        <div id="blenderGeometryMetrics" class="text-slate-400 leading-relaxed">加载官方头模后可导出顶点、三角面和原生 UV；经 Blender 处理后再导入分析结果。</div>
+        <p class="text-[9px] text-slate-500 leading-relaxed">Blender 在开发/预处理端运行，不在浏览器中运行。UV 区域目前是粗略提示，不代表已验证的解剖分区；不会自动改动皮肤贴图。</p>
+      </div>
     </aside>
   </main>
 
@@ -483,6 +498,7 @@
     import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+    import { validateBlenderGeometry, buildUvCoverageCanvas, makeBlenderInput } from './public/js/blender-geometry.js';
 
     // 过滤 MediaPipe TFLite WASM 发往 stderr 的无害 INFO 日志
     const _origConsoleError = console.error.bind(console);
@@ -578,6 +594,8 @@
     const state = {
       faceLandmarker: null,
       faceSkinSegmenter: null,
+      blenderGeometryData: null,
+      blenderGeometrySourceMesh: null,
       photoSemanticFaceMaskData: null,
       photoSemanticMaskInfo: null,
       activeSlot: 'head',
@@ -3593,6 +3611,55 @@
       return mesh;
     }
 
+    function findNativeHeadMesh() {
+      let found = null;
+      state.three?.modelRoot?.traverse(obj => {
+        if (!found && obj.isMesh && obj.geometry?.attributes?.position && obj.geometry?.attributes?.uv && obj.geometry?.index) found = obj;
+      });
+      return found;
+    }
+
+    function exportBlenderInput() {
+      const mesh = findNativeHeadMesh();
+      if (!mesh) { setStatus('请先加载官方原生 SL 头模'); return; }
+      try {
+        const data = makeBlenderInput(mesh, 'Second Life official avatar_head.llm');
+        downloadJsonFile(data, 'sl_classic_head_blender_input.json');
+        document.getElementById('blenderGeometryStatus').textContent = '已导出 Blender 输入';
+        setStatus('已导出原生 SL 头模几何 JSON');
+      } catch (err) {
+        console.error(err);
+        setStatus('Blender 输入导出失败：' + err.message);
+      }
+    }
+
+    async function importBlenderResult(file) {
+      try {
+        const data = JSON.parse(await file.text());
+        const info = validateBlenderGeometry(data);
+        state.blenderGeometryData = data;
+        const canvas = buildUvCoverageCanvas(data, 256);
+        const preview = document.getElementById('blenderUvPreview');
+        const ctx = preview.getContext('2d');
+        ctx.clearRect(0, 0, preview.width, preview.height);
+        ctx.drawImage(canvas, 0, 0, preview.width, preview.height);
+        preview.classList.remove('hidden');
+        const regions = data.analysis?.face_regions || [];
+        const regionCount = new Set(regions).size;
+        document.getElementById('blenderGeometryStatus').textContent = '已载入 Blender 数据';
+        document.getElementById('blenderGeometryMetrics').textContent =
+          info.vertexCount.toLocaleString() + ' 顶点 · ' + info.triangleCount.toLocaleString() +
+          ' 三角面 · UV 覆盖预览 · ' + (info.hasNormals ? '顶点法线已提供' : '无顶点法线') +
+          ' · ' + (info.hasRegions ? regionCount + ' 个区域标签' : '未提供区域标签');
+        setStatus('Blender 几何分析数据已导入');
+      } catch (err) {
+        console.error('Blender JSON import failed:', err);
+        document.getElementById('blenderGeometryStatus').textContent = '导入失败';
+        document.getElementById('blenderGeometryMetrics').textContent = err.message;
+        setStatus('Blender 数据格式错误');
+      }
+    }
+
     async function tryAutoLoadNativeHead() {
       const statusEl = document.getElementById('threeStatusText');
       const placeholderEl = document.getElementById('threePlaceholder');
@@ -3733,6 +3800,11 @@
       document.getElementById('retryNativeHeadBtn').addEventListener('click', tryAutoLoadNativeHead);
       document.getElementById('modelFileInput').addEventListener('change', e => {
         if (e.target.files[0]) handleLocalModelFile(e.target.files[0]);
+      });
+      document.getElementById('exportBlenderInputBtn').addEventListener('click', exportBlenderInput);
+      document.getElementById('blenderResultInput').addEventListener('change', e => {
+        if (e.target.files[0]) importBlenderResult(e.target.files[0]);
+        e.target.value = '';
       });
       const threeBox = document.getElementById('threeContainer');
       threeBox.addEventListener('dragover', e => e.preventDefault());
@@ -4303,7 +4375,8 @@
       bakeAllTextures();
 
       await initMediaPipe();
-      tryAutoLoadNativeHead();
+      await tryAutoLoadNativeHead();
+      document.getElementById('exportBlenderInputBtn').disabled = !findNativeHeadMesh();
     }
 
     bootstrap();
