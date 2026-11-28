@@ -5127,31 +5127,53 @@
     // 13. 启动入口（零示例照片，直接加载样板、MediaPipe 与 Ruth2 头部模型）
     // =========================================================================
     async function bootstrap() {
+      setStatus('正在启动基础编辑器…');
       state.targetUvPts = createDefaultUvPts();
 
-      // Bind file inputs before optional 3D initialization. Upload must remain
-      // usable even if WebGL or a 3D preview dependency fails to initialize.
-      bindEvents();
+      // Upload/editor startup must not depend on WebGL, MediaPipe, or remote head assets.
+      try {
+        bindEvents();
+      } catch (err) {
+        console.error('界面事件绑定失败:', err);
+        setStatus('界面初始化失败：' + (err?.message || '事件绑定错误'));
+        return;
+      }
 
-      buildBuiltInTemplates();
-      initThreePreview();
-      fitUvView();
-      bakeAllTextures();
+      try {
+        buildBuiltInTemplates();
+        fitUvView();
+        bakeAllTextures();
+      } catch (err) {
+        console.error('基础编辑器初始化失败:', err);
+        setStatus('基础编辑器初始化失败：' + (err?.message || '贴图初始化错误'));
+        return;
+      }
 
-      // Do not serialize startup behind remote AI models. The local photo
-      // picker and editor are ready immediately; remote services initialize
-      // independently and report their own status.
+      // The editor and photo picker are now usable. 3D preview is optional.
+      setStatus('编辑器已就绪；正在启动可选 3D 预览…');
+      try {
+        initThreePreview();
+      } catch (err) {
+        console.warn('3D 预览初始化失败，继续使用 2D 编辑器:', err);
+        setStatus('2D 编辑器已就绪；3D 预览不可用');
+      }
+      // Remote models run independently and can never block photo import.
       initMediaPipe().catch(err => {
         console.warn('MediaPipe 初始化异常，使用备用几何对齐:', err);
-        setStatus('MediaPipe 不可用，已启用备用几何对齐');
+        setStatus('编辑器可用；MediaPipe 不可用，上传照片可使用备用对齐');
       });
-      tryAutoLoadNativeHead().finally(() => {
+      tryAutoLoadNativeHead().catch(err => {
+        console.warn('原生头模自动加载失败:', err);
+      }).finally(() => {
         const exportButton = document.getElementById('exportBlenderInputBtn');
         if (exportButton) exportButton.disabled = !findNativeHeadMesh();
       });
     }
 
-    bootstrap();
+    bootstrap().catch(err => {
+      console.error('启动流程发生未处理异常:', err);
+      setStatus('启动失败：' + (err?.message || '未知错误'));
+    });
   </script>
 </body>
 </html>
