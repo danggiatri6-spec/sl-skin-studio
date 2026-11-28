@@ -18,10 +18,12 @@ assert.ok(solved.residuals.every(r=>r.errorPx===0));
 assert.ok(solved.flippedTriangles.length===0,'small local edit should not flip triangles');
 assert.ok(solved.vertices.every(p=>p.every(Number.isFinite)));
 
-assert.throws(()=>insertControlVertices({
+const edgeSplit=insertControlVertices({
   source,target,triangles,
   anchors:[{id:'on-diagonal',source:[1,1],target:[1,1]}]
-}),/triangle edge/);
+});
+assert.equal(edgeSplit.anchors.length,1,'an anchor on a shared edge must be inserted as a conforming vertex');
+assert.equal(edgeSplit.triangles.length,4,'both triangles sharing the diagonal must be split');
 
 assert.throws(()=>solveHardConstrainedArap({
   vertices:[[0,0],[1,0],[0,1]],triangles:[[0,1,2]],
