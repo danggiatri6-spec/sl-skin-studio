@@ -3287,13 +3287,22 @@
       applyUvViewTransform();
     }
 
+    // Always convert through the actual transformed canvas bounds. This avoids drift
+    // between CSS transforms, viewport offsets, browser zoom and high-DPI scaling.
     function clientToUvCanvas(clientX, clientY) {
-      const vp = document.getElementById('uvViewport');
-      const rect = vp.getBoundingClientRect();
+      const canvas = document.getElementById('uvDisplayCanvas');
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return { x: NaN, y: NaN };
       return {
-        x: (clientX - rect.left - state.uvPanX) / state.uvZoom,
-        y: (clientY - rect.top - state.uvPanY) / state.uvZoom
+        x: (clientX - rect.left) * canvas.width / rect.width,
+        y: (clientY - rect.top) * canvas.height / rect.height
       };
+    }
+
+    function uvCanvasUnitsPerScreenPixel() {
+      const canvas = document.getElementById('uvDisplayCanvas');
+      const rect = canvas.getBoundingClientRect();
+      return rect.width > 0 ? canvas.width / rect.width : 1;
     }
 
     // =========================================================================
@@ -4977,9 +4986,11 @@
       document.getElementById('zoomFitBtn').addEventListener('click', fitUvView);
 
       vp.addEventListener('pointerdown', e => {
+        if (e.button !== 0) return;
         const pt = clientToUvCanvas(e.clientX, e.clientY);
+        if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
         const compareOn = document.getElementById('compareToggle').checked && state.activeSlot === 'head' && !!state.photoPixels;
-        if (compareOn && Math.abs(pt.x - state.compareRatio * TEX_SIZE) < 16 / state.uvZoom) {
+        if (compareOn && Math.abs(pt.x - state.compareRatio * TEX_SIZE) < 16 * uvCanvasUnitsPerScreenPixel()) {
           state.draggingCompareLine = true;
           vp.setPointerCapture(e.pointerId);
           return;
@@ -4987,12 +4998,14 @@
 
         if (state.activeSlot === 'head' && document.getElementById('editControlPtsToggle').checked && document.getElementById('showControlPtsToggle').checked) {
           const uvPts = getEffectiveUvPts();
-          const hitR = 14 / state.uvZoom;
+          const hitR = 16 * uvCanvasUnitsPerScreenPixel();
           for (const spec of CONTROL_POINTS_SPEC) {
             const p = uvPts[spec.id];
             if (Math.hypot(pt.x - p.u * TEX_SIZE, pt.y - p.v * TEX_SIZE) <= hitR) {
               state.draggingUvPtId = spec.id;
+              e.preventDefault();
               vp.setPointerCapture(e.pointerId);
+              setStatus('正在拖动 UV 控制点：' + spec.label);
               return;
             }
           }
@@ -5006,6 +5019,7 @@
 
       vp.addEventListener('pointermove', e => {
         const pt = clientToUvCanvas(e.clientX, e.clientY);
+        if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
         if (state.draggingCompareLine) {
           state.compareRatio = clamp(pt.x / TEX_SIZE, 0.05, 0.95);
           renderMiddleUvPanel();
@@ -5041,7 +5055,7 @@
         let found = null;
         if (state.activeSlot === 'head' && document.getElementById('showControlPtsToggle').checked) {
           const uvPts = getEffectiveUvPts();
-          const hitR = 14 / state.uvZoom;
+          const hitR = 16 * uvCanvasUnitsPerScreenPixel();
           for (const spec of CONTROL_POINTS_SPEC) {
             const p = uvPts[spec.id];
             if (Math.hypot(pt.x - p.u * TEX_SIZE, pt.y - p.v * TEX_SIZE) <= hitR) {
@@ -5063,11 +5077,19 @@
         }
       });
 
-      vp.addEventListener('pointerup', () => {
+      const finishUvPointer = () => {
+        const wasDragging = !!state.draggingUvPtId;
         state.isPanningUv = false;
         state.draggingUvPtId = null;
         state.draggingCompareLine = false;
-      });
+        if (wasDragging) {
+          renderMiddleUvPanel();
+          setStatus('UV 控制点已更新；照片融合已重新计算');
+        }
+      };
+      vp.addEventListener('pointerup', finishUvPointer);
+      vp.addEventListener('pointercancel', finishUvPointer);
+      vp.addEventListener('lostpointercapture', finishUvPointer);
 
       new ResizeObserver(fitUvView).observe(vp);
 
