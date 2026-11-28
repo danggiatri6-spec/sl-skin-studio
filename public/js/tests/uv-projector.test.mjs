@@ -18,6 +18,20 @@ assert.ok(result.written >= 5, 'triangle should cover UV texels');
 assert.equal(result.pixels.length, 4 * 4 * 4);
 assert.ok(result.coverage.some(Boolean));
 
+// Perspective-correct interpolation must use reciprocal depth for points inside
+// a triangle; linear depth interpolation would incorrectly return 2.5 here.
+const perspective = bakeProjectedView({
+  sourcePixels: new Uint8ClampedArray(8 * 8 * 4).fill(255),
+  sourceWidth: 8, sourceHeight: 8,
+  uvs: new Float32Array([0, 0, 1, 0, 0, 1]),
+  projected: new Float32Array([2, 4, 1, 6, 4, 2, 2, 0, 4]),
+  indices: new Uint16Array([0, 1, 2]), outputSize: 4,
+  perspectiveCorrect: true
+});
+const perspectiveDepth = perspective.uvDepth[2 * 4 + 1];
+assert.ok(Math.abs(perspectiveDepth - (1 / (0.25 + 0.375 / 2 + 0.375 / 4))) < 1e-5,
+  'perspective depth must be reciprocal-depth interpolated');
+
 // Camera depth rejects a surface hidden behind a nearer object.
 const depth = new Float32Array(16).fill(1);
 const hidden = bakeProjectedView({
