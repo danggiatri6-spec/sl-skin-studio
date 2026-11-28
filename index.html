@@ -623,9 +623,10 @@
       ctx.fillStyle = '#fff';
       ctx.fill();
       const rgba = ctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE).data;
-      const mask = new Uint8Array(TEX_SIZE * TEX_SIZE);
+      // Preserve Canvas antialias coverage instead of thresholding to a binary mask.
+      const mask = new Float32Array(TEX_SIZE * TEX_SIZE);
       for (let p = 0; p < mask.length; p++) {
-        if (rgba[p * 4 + 3] >= 250) mask[p] = 1;
+        mask[p] = rgba[p * 4 + 3] / 255;
       }
       return mask;
     }
@@ -2681,7 +2682,10 @@
           if (Number.isFinite(sx) && Number.isFinite(sy) && sx >= 0 && sy >= 0 && sx < pw - 1 && sy < ph - 1) bakeDiag.inBounds++;
           const photoMaskAlpha = samplePhotoFaceMask(sx, sy);
           if (photoMaskAlpha > 0.02) bakeDiag.maskHits++;
-          const alpha = photoMaskAlpha * vSafe;
+          // Do not sample the face photo inside the aperture. Fractional coverage
+          // fades the source contribution at the antialiased edge.
+          const apertureCoverage = eyeOpeningMask[pIdx];
+          const alpha = photoMaskAlpha * vSafe * (1 - apertureCoverage);
           if (alpha > 0.02) bakeDiag.mappedPixels++;
           const pIdx = py * TEX_SIZE + px;
           uvMask[pIdx] = alpha;
@@ -2756,14 +2760,18 @@
         applyUvIslandPadding(outD, uvMask, state.paddingPx, yStart, yEnd);
       }
 
-      // Apply after all blending and UV padding so no later pass can overwrite the aperture.
-      // This is an opaque black cavity, not a conditional darkening of the source photograph.
-      for (let p=0;p<eyeOpeningMask.length;p++) {
-        if (!eyeOpeningMask[p]) continue;
-        const o=p*4;
-        outD[o]=outD[o+1]=outD[o+2]=0;
-        outD[o+3]=255;
-        faceRgbBuf[o]=faceRgbBuf[o+1]=faceRgbBuf[o+2]=0;
+      // Aperture pixels remain opaque and come from the SL base template, not the
+      // source photo. Optional cavity shading uses the same antialiased coverage.
+      if (state.darkenEyeSlit) {
+        for (let p=0;p<eyeOpeningMask.length;p++) {
+          const coverage=eyeOpeningMask[p];
+          if(coverage<=0)continue;
+          const o=p*4,shade=1-0.58*coverage;
+          outD[o]=Math.round(baseD[o]*shade);
+          outD[o+1]=Math.round(baseD[o+1]*shade);
+          outD[o+2]=Math.round(baseD[o+2]*shade);
+          faceRgbBuf[o]=outD[o];faceRgbBuf[o+1]=outD[o+1];faceRgbBuf[o+2]=outD[o+2];
+        }
       }
 
       state.finalTextures.head.getContext('2d').putImageData(outImg, 0, 0);
@@ -4828,9 +4836,20 @@
         return mask;
       }
 
-      function applyEyeOpeningBlackFill(imageData, uvPts = getEffectiveUvPts()) {
-        const eyeMask=buildClassicEyeOpeningMask(uvPts),d=imageData.data;
-        for(let p=0;p<eyeMask.length;p++) if(eyeMask[p]) {const o=p*4;d[o]=0;d[o+1]=0;d[o+2]=0;}
+      // Keep the aperture opaque and use the supplied SL base texture as its cavity source.
+      // Never stamp a synthetic #000 polygon into the skin texture.
+      function applyEyeOpeningBlackFill(imageData, uvPts = getEffectiveUvPts(), baseImageData = null) {
+        const eyeMask=buildClassicEyeOpeningMask(uvPts),d=imageData.data,b=baseImageData?.data;
+        if (b) {
+          for(let p=0;p<eyeMask.length;p++) {
+            const coverage=eyeMask[p];
+            if(coverage<=0)continue;
+            const o=p*4,inv=1-coverage;
+            d[o]=Math.round(d[o]*inv+b[o]*coverage);
+            d[o+1]=Math.round(d[o+1]*inv+b[o+1]*coverage);
+            d[o+2]=Math.round(d[o+2]*inv+b[o+2]*coverage);
+          }
+        }
         return {eyeMask,filled:eyeMask.reduce((sum,v)=>sum+v,0)};
       }
 
@@ -4839,7 +4858,7 @@
         for(let p=0;p<region.length;p++) if(region[p]) {
           const o=p*4;d[o]=b[o];d[o+1]=b[o+1];d[o+2]=b[o+2];d[o+3]=b[o+3];
         }
-        return applyEyeOpeningBlackFill(imageData,uvPts);
+        return applyEyeOpeningBlackFill(imageData,uvPts,baseImageData);
       }
 
       // AI 候选约束审计：区分五官保护区、允许编辑区与蒙版外区域的像素改动。
@@ -4981,12 +5000,13 @@
             od[o+3] = bd[o+3];
           }
         }
-        // 最终输出强制眼眶开口 RGB=0,0,0；AI 生成的眼白/虹膜/反光均被覆盖。
-        const eyeFill=applyEyeOpeningBlackFill(out,pts);
+        // Restore the aperture from the opaque SL base texture with antialiased
+        // coverage. This removes AI eye-white/iris contamination without hard black.
+        const eyeFill=applyEyeOpeningBlackFill(out,pts,base);
         state.aiFinalTexture.getContext('2d').putImageData(out,0,0);
-        // 眼眶不属于皮肤，排除其 Normal / Specular 派生计算。
+        // Eye-cavity pixels are not skin: exclude them from derived material maps.
         const materialMask=new Float32Array(mask);
-        for(let p=0;p<eyeFill.eyeMask.length;p++) if(eyeFill.eyeMask[p]) materialMask[p]=0;
+        for(let p=0;p<eyeFill.eyeMask.length;p++) if(eyeFill.eyeMask[p]>0.01) materialMask[p]=0;
         generateHeadMaterialMaps(out,materialMask);
         state.hasAiFinal = true;
         updateThreeHeadTexture();
