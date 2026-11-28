@@ -145,13 +145,9 @@
             <input id="showPhotoLandmarksToggle" type="checkbox" checked class="rounded accent-emerald-400" />
             <span>关键点</span>
           </label>
-          <label class="flex items-center gap-1 cursor-pointer" title="开启后可在原图上分别拖动绿色眼部六点；不会移动右侧 SL UV 目标点">
-            <input id="editPhotoEyeToggle" type="checkbox" checked class="rounded accent-emerald-400" />
-            <span class="text-emerald-300">可拖眼部控制点</span>
-          </label>
-          <label class="flex items-center gap-1 cursor-pointer" title="开启后可在原图上直接拖拽青色左右鼻翼外缘点">
-            <input id="editPhotoNoseToggle" type="checkbox" checked class="rounded accent-cyan-400" />
-            <span class="text-cyan-300">可拖鼻翼点</span>
+          <label class="flex items-center gap-1 cursor-pointer" title="开启后可在原照上拖动全部40个源控制点；每个点与右侧同名UV目标点一一对应，拖动源点不会移动UV目标点">
+            <input id="editPhotoPointsToggle" type="checkbox" checked class="rounded accent-emerald-400" />
+            <span class="text-emerald-300">可拖原照全部40点</span>
           </label>
           <select id="faceAnalysisModeSelect" title="诊断视图不修改原照与贴图" class="max-w-[112px] bg-slate-800 border border-slate-700 rounded px-1 py-0.5 text-[10px] text-slate-200">
             <option value="photo">原照</option>
@@ -3744,12 +3740,9 @@
       document.getElementById('showPhotoLandmarksToggle').addEventListener('change', renderPhotoSpaceCanvas);
       document.getElementById('reSolveBtn').addEventListener('click', bakeAllTextures);
 
-      // 左栏原照上独立校准源照片五官点；右侧 SL UV 目标点作为固定对应基准。
+      // 原照与 UV 目标点严格按相同 ID 一一配对：全部40个源点均可独立拖动。
+      // 拖动源点只修改 photoControlPts，不修改 targetUvPts；缩放预览不改变源像素坐标。
       const alignCanvas = document.getElementById('alignCanvas');
-      const photoEyeHandleIds = [
-        'eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLL2','eyeLB','eyeLL1',
-        'eyeRI','eyeRLI','eyeRB','eyeRLO','eyeRO','eyeRT2','eyeRT','eyeRT1'
-      ];
       const maskBrushPoint = e => {
         if (!state.photoMaskEdits || !state.photoW || !state.photoH) return;
         const rect=alignCanvas.getBoundingClientRect();
@@ -3763,75 +3756,38 @@
       };
       alignCanvas.addEventListener('pointerdown', e => {
         if (state.maskBrushActive) { e.preventDefault(); alignCanvas.setPointerCapture(e.pointerId); maskBrushPoint(e); return; }
-        if (!state.photoControlPts) return;
-        const rect = alignCanvas.getBoundingClientRect();
-        const cx = (e.clientX - rect.left) * (512 / rect.width);
-        const cy = (e.clientY - rect.top) * (512 / rect.height);
-        const { scale, ox, oy } = getPhotoCanvasTransform();
-
-        if (document.getElementById('editPhotoEyeToggle')?.checked) {
-          let nearest = null, nearestDistance = 18;
-          for (const id of photoEyeHandleIds) {
-            const p = state.photoControlPts[id];
-            if (!p) continue;
-            const px = ox + p.x * scale, py = oy + p.y * scale;
-            const d = Math.hypot(cx - px, cy - py);
-            if (d < nearestDistance) { nearest = id; nearestDistance = d; }
-          }
-          if (nearest) {
-            state.draggingPhotoEyeId = nearest;
-            alignCanvas.setPointerCapture(e.pointerId);
-            e.preventDefault();
-            return;
-          }
+        if (!state.photoControlPts || !document.getElementById('editPhotoPointsToggle')?.checked) return;
+        const rect=alignCanvas.getBoundingClientRect();
+        const cx=(e.clientX-rect.left)*(512/rect.width), cy=(e.clientY-rect.top)*(512/rect.height);
+        const {scale,ox,oy}=getPhotoCanvasTransform();
+        let nearest=null,nearestDistance=15;
+        for(const spec of CONTROL_POINTS_SPEC){
+          const p=state.photoControlPts[spec.id];if(!p)continue;
+          const px=ox+p.x*scale,py=oy+p.y*scale,d=Math.hypot(cx-px,cy-py);
+          if(d<nearestDistance){nearest=spec.id;nearestDistance=d;}
         }
-
-        if (!document.getElementById('editPhotoNoseToggle').checked) return;
-        for (const id of ['noseL', 'noseR']) {
-          const p = state.photoControlPts[id];
-          const px = ox + p.x * scale, py = oy + p.y * scale;
-          if (Math.hypot(cx - px, cy - py) < 16) {
-            state.draggingPhotoNoseId = id;
-            alignCanvas.setPointerCapture(e.pointerId);
-            return;
-          }
+        if(nearest){
+          state.draggingPhotoPointId=nearest;
+          alignCanvas.setPointerCapture(e.pointerId);
+          e.preventDefault();
+          const spec=CONTROL_POINTS_SPEC.find(x=>x.id===nearest);
+          setStatus('正在移动原照控制点：'+(spec?.label||nearest)+'；对应 UV 点 '+nearest+' 保持固定');
         }
       });
       alignCanvas.addEventListener('pointermove', e => {
-        if (state.maskBrushActive && (e.buttons & 1)) { maskBrushPoint(e); return; }
-        if (!state.photoControlPts) return;
-        const draggingEye = state.draggingPhotoEyeId;
-        const draggingNose = state.draggingPhotoNoseId;
-        if (!draggingEye && !draggingNose) return;
-        const rect = alignCanvas.getBoundingClientRect();
-        const cx = (e.clientX - rect.left) * (512 / rect.width);
-        const cy = (e.clientY - rect.top) * (512 / rect.height);
-        const { scale, ox, oy } = getPhotoCanvasTransform();
-        const nx = clamp((cx - ox) / scale, 0, state.photoW - 1);
-        const ny = clamp((cy - oy) / scale, 0, state.photoH - 1);
-
-        if (draggingEye) {
-          // Source landmarks are manually calibrated against fixed target UV landmarks.
-          // The zoomed preview changes only display coordinates, never source pixel coordinates.
-          state.photoControlPts[draggingEye] = { x: nx, y: ny };
-          bakeAllTextures();
-          return;
-        }
-
-        const midX = (state.photoControlPts.eyeLI.x + state.photoControlPts.eyeRI.x) * 0.5;
-        state.photoControlPts[draggingNose] = { x: nx, y: ny };
-        const half = Math.abs(nx - midX);
-        state.photoControlPts.noseL = { x: midX - half, y: ny };
-        state.photoControlPts.noseR = { x: midX + half, y: ny };
+        if(state.maskBrushActive&&(e.buttons&1)){maskBrushPoint(e);return;}
+        if(!state.photoControlPts||!state.draggingPhotoPointId)return;
+        const rect=alignCanvas.getBoundingClientRect();
+        const cx=(e.clientX-rect.left)*(512/rect.width),cy=(e.clientY-rect.top)*(512/rect.height);
+        const {scale,ox,oy}=getPhotoCanvasTransform();
+        const nx=clamp((cx-ox)/scale,0,state.photoW-1),ny=clamp((cy-oy)/scale,0,state.photoH-1);
+        state.photoControlPts[state.draggingPhotoPointId]={x:nx,y:ny};
         bakeAllTextures();
       });
-      const stopPhotoDrag = () => {
-        state.draggingPhotoNoseId = null;
-        state.draggingPhotoEyeId = null;
-      };
-      alignCanvas.addEventListener('pointerup', stopPhotoDrag);
-      alignCanvas.addEventListener('pointercancel', stopPhotoDrag);
-      alignCanvas.addEventListener('lostpointercapture', stopPhotoDrag);
+      const stopPhotoDrag=()=>{state.draggingPhotoPointId=null;};
+      alignCanvas.addEventListener('pointerup',stopPhotoDrag);
+      alignCanvas.addEventListener('pointercancel',stopPhotoDrag);
+      alignCanvas.addEventListener('lostpointercapture',stopPhotoDrag);
       const setMaskMode = mode => {
         state.maskBrushMode=mode; state.maskBrushActive=true;
         document.getElementById('maskEraseBtn').className=mode==='erase'?'px-2 py-1 rounded bg-rose-700 text-white text-[10px]':'px-2 py-1 rounded bg-slate-700 text-slate-200 text-[10px]';
