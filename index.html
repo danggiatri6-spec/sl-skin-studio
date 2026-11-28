@@ -2545,10 +2545,8 @@
       };
       ctx.beginPath();
       drawEye(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI'],['eyeLO','eyeLB','eyeLI']);
-      drawEye(['eyeRI','eyeRT1','eyeRT2','eyeRO'].length===4
-        ? ['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO']
-        : ['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO'],
-        ['eyeRO','eyeRB','eyeRI']);
+      drawEye(['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO'],
+        ['eyeRI','eyeRB','eyeRO']);
     }
 
     function buildEyeOpeningMask(uvPts=getEffectiveUvPts()){
