@@ -2652,9 +2652,8 @@
       const sampledRgb = [0, 0, 0];
       const cmpRgb = [0, 0, 0];
 
-      // 预计算双眼裂中心（用于 SL 独立眼球眼裂压暗）
-      const eyeLUV = { u: (uvPts.eyeLO.u + uvPts.eyeLI.u) * 0.5, v: (uvPts.eyeLT.v + uvPts.eyeLB.v) * 0.5, rx: Math.abs(uvPts.eyeLI.u - uvPts.eyeLO.u) * 0.44, ry: Math.max(0.011, Math.abs(uvPts.eyeLB.v - uvPts.eyeLT.v) * 0.48) };
-      const eyeRUV = { u: (uvPts.eyeRO.u + uvPts.eyeRI.u) * 0.5, v: (uvPts.eyeRT.v + uvPts.eyeRB.v) * 0.5, rx: Math.abs(uvPts.eyeRO.u - uvPts.eyeRI.u) * 0.44, ry: Math.max(0.011, Math.abs(uvPts.eyeRB.v - uvPts.eyeRT.v) * 0.48) };
+      // One authoritative aperture mask drives both black fill and optional eye-slit darkening.
+      const eyeOpeningMask = buildEyeOpeningMask(uvPts);
 
       for (let py = yStart; py < yEnd; py++) {
         const v = (py + 0.5) / TEX_SIZE;
@@ -2703,17 +2702,11 @@
               }
             }
 
-            // 可选：SL 独立眼球眼裂压暗
-            if (state.darkenEyeSlit) {
-              const dL = Math.hypot((u - eyeLUV.u) / eyeLUV.rx, (v - eyeLUV.v) / eyeLUV.ry);
-              const dR = Math.hypot((u - eyeRUV.u) / eyeRUV.rx, (v - eyeRUV.v) / eyeRUV.ry);
-              const dMin = Math.min(dL, dR);
-              if (dMin < 1.0) {
-                const dark = 0.25 + 0.75 * Math.pow(dMin, 1.8);
-                sampledRgb[0] *= dark;
-                sampledRgb[1] *= dark;
-                sampledRgb[2] *= dark;
-              }
+            // 可选压暗严格限制在控制点围成的真实眼裂内部，不再使用椭圆近似。
+            if (state.darkenEyeSlit && eyeOpeningMask[pIdx]) {
+              sampledRgb[0] *= 0.25;
+              sampledRgb[1] *= 0.25;
+              sampledRgb[2] *= 0.25;
             }
 
             const o4 = pIdx * 4;
@@ -4744,35 +4737,30 @@
         });
       });
 
-      // Deterministic eye-opening mask based on the live UV eyelid landmarks.
+      // Eye aperture is a strict polygon in the same top-left pixel coordinate
+      // system used by the UV editor, landmark overlay and texture baking loop.
+      // No curve expansion, ellipse padding, coordinate flip or inferred eye radius.
       function buildEyeOpeningMask(uvPts = getEffectiveUvPts()) {
         const canvas = makeCanvas(TEX_SIZE, TEX_SIZE);
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
         const get = id => {
           const p = uvPts[id];
           if (!p || !Number.isFinite(p.u) || !Number.isFinite(p.v)) throw new Error('缺少眼眶控制点：' + id);
-          return {x:p.u*TEX_SIZE,y:(1-p.v)*TEX_SIZE};
+          return {x:p.u*TEX_SIZE,y:p.v*TEX_SIZE};
         };
         const drawEye = ids => {
-          // 六个点全部是眼裂边界上的真实经过点，不再把其中任何一点当作贝塞尔控制柄。
-          // 相邻点的中点作为曲线段端点，当前控制点作为二次曲线控制柄；
-          // 每段曲线在 t=0.5 时必经当前控制点，整条闭合曲线经过全部六点。
-          const p=ids.map(get);
-          const midpoint=(a,b)=>({x:(a.x+b.x)*0.5,y:(a.y+b.y)*0.5});
-          const first=midpoint(p[p.length-1],p[0]);
+          const points = ids.map(get);
           ctx.beginPath();
-          ctx.moveTo(first.x,first.y);
-          for(let i=0;i<p.length;i++){
-            const next=midpoint(p[i],p[(i+1)%p.length]);
-            ctx.quadraticCurveTo(p[i].x,p[i].y,next.x,next.y);
-          }
+          ctx.moveTo(points[0].x, points[0].y);
+          for (let i=1;i<points.length;i++) ctx.lineTo(points[i].x,points[i].y);
           ctx.closePath();
           ctx.fill();
         };
         ctx.fillStyle='#fff';
         drawEye(['eyeLO','eyeLT2','eyeLT','eyeLT1','eyeLI','eyeLB']);
         drawEye(['eyeRI','eyeRT1','eyeRT','eyeRT2','eyeRO','eyeRB']);
-        const alpha=ctx.getImageData(0,0,TEX_SIZE,TEX_SIZE).data, mask=new Uint8Array(TEX_SIZE*TEX_SIZE);
+        const alpha=ctx.getImageData(0,0,TEX_SIZE,TEX_SIZE).data;
+        const mask=new Uint8Array(TEX_SIZE*TEX_SIZE);
         for(let p=0;p<mask.length;p++) if(alpha[p*4+3]>127) mask[p]=1;
         return mask;
       }
