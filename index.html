@@ -90,16 +90,16 @@
         <div class="grid grid-cols-2 gap-2">
           <!-- 原照上传 -->
           <div id="photoDropZone" class="relative rounded-lg border border-dashed border-sky-500/50 hover:border-sky-400 bg-slate-900/80 p-2.5 text-center cursor-pointer transition">
-            <input id="photoFileInput" type="file" accept="image/*" class="hidden" />
+            <input id="photoFileInput" type="file" accept="image/*,.tga" class="hidden" />
             <div class="text-[11px] font-medium text-sky-300">上传正面人脸照</div>
             <div id="photoMetaText" class="text-[10px] text-slate-400 mt-0.5 truncate">点击或拖放原图</div>
           </div>
 
           <!-- 真实 SL 样板皮肤上传 -->
           <div id="templateDropZone" class="relative rounded-lg border border-dashed border-emerald-500/50 hover:border-emerald-400 bg-slate-900/80 p-2.5 text-center cursor-pointer transition">
-            <input id="templateFileInput" type="file" accept="image/*" class="hidden" />
-            <div class="text-[11px] font-medium text-emerald-300">SL 成品样板 Skin</div>
-            <div id="templateMetaText" class="text-[10px] text-slate-400 mt-0.5 truncate">内置标准样板</div>
+            <input id="templateFileInput" type="file" accept="image/*,.tga" class="hidden" />
+            <div class="text-[11px] font-medium text-emerald-300">底图 / SL Skin 模板</div>
+            <div id="templateMetaText" class="text-[10px] text-slate-400 mt-0.5 truncate">可导入 PNG / JPG / WEBP / TGA 底图</div>
           </div>
         </div>
 
@@ -500,6 +500,7 @@
     import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
     import { validateBlenderGeometry, buildUvCoverageCanvas, makeBlenderInput } from './public/js/blender-geometry.js';
     import { parseLindenBinaryMeshData } from './public/js/llm-parser.js';
+    import { loadImageFile } from './public/js/image-loader.js';
 
     // 过滤 MediaPipe TFLite WASM 发往 stderr 的无害 INFO 日志
     const _origConsoleError = console.error.bind(console);
@@ -3762,14 +3763,14 @@
     // =========================================================================
     // 12. 文件读取与全套交互事件绑定
     // =========================================================================
-    function readImageFile(file, onLoad) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const img = new Image();
-        img.onload = () => onLoad(img);
-        img.src = reader.result;
-      };
-      reader.readAsDataURL(file);
+    async function readImageFile(file, onLoad) {
+      try {
+        const image = await loadImageFile(file);
+        await onLoad(image);
+      } catch (err) {
+        console.error('图片导入失败:', err);
+        setStatus('图片导入失败：' + (err?.message || '未知错误'));
+      }
     }
 
     async function loadUserPhoto(img, fileName) {
@@ -3814,9 +3815,16 @@
       // 1) 原照上传与拖放
       const photoZone = document.getElementById('photoDropZone');
       const photoInput = document.getElementById('photoFileInput');
-      photoZone.addEventListener('click', () => photoInput.click());
+      photoZone.addEventListener('click', e => {
+        if (e.target === photoInput) return;
+        photoInput.click();
+      });
+      // The file input is nested inside the drop zone; stop its click from
+      // bubbling back to the parent and recursively reopening the picker.
+      photoInput.addEventListener('click', e => e.stopPropagation());
       photoInput.addEventListener('change', e => {
         const f = e.target.files[0];
+        e.target.value = '';
         if (f) readImageFile(f, img => loadUserPhoto(img, f.name));
       });
       photoZone.addEventListener('dragover', e => { e.preventDefault(); photoZone.classList.add('border-sky-300'); });
@@ -3824,15 +3832,20 @@
       photoZone.addEventListener('drop', e => {
         e.preventDefault(); photoZone.classList.remove('border-sky-300');
         const f = e.dataTransfer.files[0];
-        if (f && f.type.startsWith('image/')) readImageFile(f, img => loadUserPhoto(img, f.name));
+        if (f && (f.type.startsWith('image/') || /\\.tga$/i.test(f.name))) readImageFile(f, img => loadUserPhoto(img, f.name));
       });
 
       // 2) 样板 Skin 上传与拖放
       const tplZone = document.getElementById('templateDropZone');
       const tplInput = document.getElementById('templateFileInput');
-      tplZone.addEventListener('click', () => tplInput.click());
+      tplZone.addEventListener('click', e => {
+        if (e.target === tplInput) return;
+        tplInput.click();
+      });
+      tplInput.addEventListener('click', e => e.stopPropagation());
       tplInput.addEventListener('change', e => {
         const f = e.target.files[0];
+        e.target.value = '';
         if (f) readImageFile(f, img => loadCustomHeadTemplate(img, f.name));
       });
       tplZone.addEventListener('dragover', e => { e.preventDefault(); tplZone.classList.add('border-emerald-300'); });
@@ -3840,7 +3853,7 @@
       tplZone.addEventListener('drop', e => {
         e.preventDefault(); tplZone.classList.remove('border-emerald-300');
         const f = e.dataTransfer.files[0];
-        if (f && f.type.startsWith('image/')) readImageFile(f, img => loadCustomHeadTemplate(img, f.name));
+        if (f && (f.type.startsWith('image/') || /\\.tga$/i.test(f.name))) readImageFile(f, img => loadCustomHeadTemplate(img, f.name));
       });
 
       document.getElementById('resetTemplateBtn').addEventListener('click', () => {
