@@ -59,16 +59,17 @@ export function fitOrthographicPhotoCamera(mesh, bindings, photoPoints, landmark
   if(!outward)throw new Error('Could not determine the head surface normal from landmarks');
 
   const projected=new Float32Array(mesh.vertexCount*3);
-  let maxDepth=0;
+  let maxFacing=-Infinity;
   for(let i=0;i<mesh.vertexCount;i++){
     const x=mesh.positions[i*3],y=mesh.positions[i*3+1],z=mesh.positions[i*3+2];
-    const depth=-dot([x,y,z],outward);
+    const facing=dot([x,y,z],outward);
     projected[i*3]=cx[0]*x+cx[1]*y+cx[2]*z+cx[3];
     projected[i*3+1]=cy[0]*x+cy[1]*y+cy[2]*z+cy[3];
-    projected[i*3+2]=depth;
-    if(depth>maxDepth)maxDepth=depth;
+    projected[i*3+2]=facing;
+    if(facing>maxFacing)maxFacing=facing;
   }
-  for(let i=0;i<mesh.vertexCount;i++)projected[i*3+2]=maxDepth-projected[i*3+2]+1;
+  // Outward-facing surface points toward the camera and must have the smallest depth.
+  for(let i=0;i<mesh.vertexCount;i++)projected[i*3+2]=maxFacing-projected[i*3+2]+1;
 
   const triangleMask=new Uint8Array(mesh.triangleCount);
   for(let t=0;t<mesh.triangleCount;t++){
