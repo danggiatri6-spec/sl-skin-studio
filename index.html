@@ -378,8 +378,11 @@
             <input id="mirrorEditToggle" type="checkbox" checked class="rounded accent-violet-400" />
             <span>对称</span>
           </label>
+          <button id="saveUvPtsDefaultBtn" class="px-2 py-0.5 rounded bg-emerald-800 hover:bg-emerald-700 border border-emerald-600 text-[10px] text-white cursor-pointer">
+            保存为默认
+          </button>
           <button id="resetUvPtsBtn" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-slate-200 cursor-pointer">
-            重置控制点
+            恢复出厂点
           </button>
 
           <span class="text-slate-700">|</span>
@@ -757,6 +760,8 @@
       }
     };
 
+    const UV_DEFAULT_STORAGE_KEY = 'sl-skin-studio-uv-control-points-v1';
+
     function createDefaultUvPts() {
       const map = {};
       for (const spec of CONTROL_POINTS_SPEC) {
@@ -765,26 +770,59 @@
       return map;
     }
 
+    function readSavedDefaultUvPts() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(UV_DEFAULT_STORAGE_KEY) || 'null');
+        if (!saved || saved.schema !== 1 || !saved.points) return null;
+        const defaults = createDefaultUvPts();
+        for (const spec of CONTROL_POINTS_SPEC) {
+          const p = saved.points[spec.id];
+          if (p && Number.isFinite(p.u) && Number.isFinite(p.v) &&
+              p.u >= 0.02 && p.u <= 0.98 && p.v >= 0.02 && p.v <= 0.62) {
+            defaults[spec.id] = { u: p.u, v: p.v };
+          }
+        }
+        return defaults;
+      } catch (err) {
+        console.warn('读取本机 UV 默认控制点失败:', err);
+        return null;
+      }
+    }
+
+    function saveCurrentUvPtsAsDefault() {
+      try {
+        const points = {};
+        for (const spec of CONTROL_POINTS_SPEC) {
+          const p = state.targetUvPts[spec.id] || { u: spec.u, v: spec.v };
+          points[spec.id] = { u: p.u, v: p.v };
+        }
+        localStorage.setItem(UV_DEFAULT_STORAGE_KEY, JSON.stringify({
+          schema: 1, savedAt: new Date().toISOString(), points
+        }));
+        setStatus('已保存：当前所有五官 UV 控制点将作为本机默认位置');
+      } catch (err) {
+        console.error(err);
+        setStatus('保存失败：浏览器可能禁止本地存储');
+      }
+    }
+
     // SL UV 是唯一几何基准；底图纹理只参与最终融合，不参与控制点定位。
     function getEffectiveUvPts() {
       const out = {};
       const halfDeltaU = (state.noseWidthOffsetPx * 0.5) / TEX_SIZE;
       for (const spec of CONTROL_POINTS_SPEC) {
-        // The eye anchors are not editable photo-fit guesses. They are fixed samples
-        // of the official avatar_head.llm eye-aperture boundary. Letting the user drag
-        // them changes the black aperture itself and was the source of oversized,
-        // pinched and asymmetric eyelid masks. Other facial UV anchors remain editable.
-        const base = spec.group === 'eye'
-          ? { u: spec.u, v: spec.v }
-          : (state.targetUvPts[spec.id] || { u: spec.u, v: spec.v });
+        // Every facial anchor, including both eye contours, is user-calibrated on the
+        // visible base texture. The saved coordinates are the authoritative UV defaults.
+        const base = state.targetUvPts[spec.id] || { u: spec.u, v: spec.v };
         let u = base.u, v = base.v;
         if (spec.id === 'noseL') u = clamp(u - halfDeltaU, 0.36, 0.485);
         if (spec.id === 'noseR') u = clamp(u + halfDeltaU, 0.515, 0.64);
         out[spec.id] = { u, v };
       }
-      // 每一组成对控制点严格关于 SL UV 中线 U=0.5 镜像，V 完全相同。
+      // 只有开启“对称”时才同步成对控制点；关闭后左右点完全独立。
+      const mirrorEnabled = document.getElementById('mirrorEditToggle')?.checked ?? false;
       for (const spec of CONTROL_POINTS_SPEC) {
-        if (!spec.mirror || spec.id > spec.mirror || spec.group === 'eye') continue;
+        if (!mirrorEnabled || !spec.mirror || spec.id > spec.mirror) continue;
         const a=out[spec.id],b=out[spec.mirror];
         if(!a||!b)continue;
         const half=(Math.abs(a.u-0.5)+Math.abs(b.u-0.5))*0.5;
@@ -4958,12 +4996,18 @@
         setStatus(`已生成受限 AI 合成层：保护区原像素强制恢复，蒙版外不采纳 AI，RGB 单通道变化限幅 ±112、AI 采纳强度 92%；眼眶纯黑已程序化锁定；候选原始违规：保护区 ${audit.protected.changedPercent}%，蒙版外 ${audit.outsideMask.changedPercent}%。`);
       });
 
+      document.getElementById('saveUvPtsDefaultBtn').addEventListener('click', () => {
+        saveCurrentUvPtsAsDefault();
+      });
+
       document.getElementById('resetUvPtsBtn').addEventListener('click', () => {
+        if (!confirm('恢复程序内置的初始控制点？这不会删除已保存的本机默认点。')) return;
         state.targetUvPts = createDefaultUvPts();
         state.noseWidthOffsetPx = 0;
         document.getElementById('noseWidthOffsetSlider').value = 0;
         document.getElementById('noseWidthOffsetVal').textContent = '0px';
         bakeAllTextures();
+        setStatus('已恢复程序内置初始控制点');
       });
 
       // 6) 中栏滚轮定点缩放、左键平移、39 点拖拽与对比分割线拖拽
@@ -5008,13 +5052,7 @@
           for (const spec of CONTROL_POINTS_SPEC) {
             const p = uvPts[spec.id];
             if (Math.hypot(pt.x - p.u * TEX_SIZE, pt.y - p.v * TEX_SIZE) <= hitR) {
-              if (spec.group === 'eye') {
-                // Eye points are immutable official-mesh anchors, not freehand handles.
-                e.preventDefault();
-                setStatus('眼部控制点已锁定：严格使用官方 SL 原生头模眼裂 UV 边界');
-                return;
-              }
-              state.draggingUvPtId = spec.id;
+                  state.draggingUvPtId = spec.id;
               e.preventDefault();
               vp.setPointerCapture(e.pointerId);
               setStatus('正在拖动 UV 控制点：' + spec.label);
@@ -5048,7 +5086,7 @@
           if (id === 'noseL') baseU = nu + halfDeltaU;
           if (id === 'noseR') baseU = nu - halfDeltaU;
           state.targetUvPts[id] = { u: clamp(baseU, 0.04, 0.96), v: nv };
-          if (spec && spec.mirror) {
+          if (spec && spec.mirror && document.getElementById('mirrorEditToggle').checked) {
             state.targetUvPts[spec.mirror] = { u: clamp(1 - baseU, 0.04, 0.96), v: nv };
           }
           bakeAllTextures();
@@ -5132,7 +5170,7 @@
     // =========================================================================
     async function bootstrap() {
       setStatus('正在启动基础编辑器…');
-      state.targetUvPts = createDefaultUvPts();
+      state.targetUvPts = readSavedDefaultUvPts() || createDefaultUvPts();
 
       // Upload/editor startup must not depend on WebGL, MediaPipe, or remote head assets.
       try {
