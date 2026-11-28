@@ -445,10 +445,10 @@
     import { fitWeightedTPSResidual } from './public/js/photo-uv-mapping.js';
     import { drawClassicEyeAperturePath } from './public/js/eye-aperture-mask.js';
     import { loadImageFile } from './public/js/image-loader.js';
-    import { buildFeatureTransforms, mapFeatureSample } from './public/js/feature-transform.js';
+    import { applySemanticFeatureDeformation } from './public/js/semantic-feature-deformation.js';
     import { parseLindenMesh, bindUvLandmarks } from './public/js/sl-avatar-mesh.js';
     import { fitOrthographicPhotoCamera } from './public/js/camera-projection.js';
-    import { applyLocalFeatureTps } from './public/js/local-feature-tps.js';
+    
     import { solveArapGridPatch } from './public/js/arap-hard-constraints.js';
     import { bakeProjectedView, featherProjectedAlpha } from './public/js/uv-projector.js';
 
@@ -2971,14 +2971,19 @@
             }
             localFeatureControls.push({
               id: spec.id, u: uv.u, v: uv.v,
-              dx: photo.x - sourceX, dy: photo.y - sourceY
+              sourceX, sourceY, x: photo.x, y: photo.y,
+              w: spec.w || 1
             });
           }
-          const localFeatureWarp = applyLocalFeatureTps({
+          const localFeatureWarp = applySemanticFeatureDeformation({
             projected: camera.projected,
             uvs: mesh.uvs,
             controls: localFeatureControls
           });
+          if (!Number.isFinite(localFeatureWarp.maxAnchorErrorPx) ||
+              localFeatureWarp.maxAnchorErrorPx > 0.15) {
+            throw new Error(`Semantic feature anchor error ${localFeatureWarp.maxAnchorErrorPx.toFixed(3)}px exceeds 0.15px`);
+          }
           const maxFitError = Math.max(10, Math.min(state.photoW, state.photoH) * 0.055);
           if (camera.rmsPx > maxFitError) {
             throw new Error(`3D/photo landmark RMS ${camera.rmsPx.toFixed(1)}px exceeds ${maxFitError.toFixed(1)}px`);
