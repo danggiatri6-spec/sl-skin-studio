@@ -35,28 +35,24 @@ assert.ok(Math.abs(result.leftRawArea - result.rightRawArea) > 1e-4,
 
 const editedUvPts = {
   eyeLO:{u:.340,v:.225}, eyeLT2:{u:.359,v:.221}, eyeLT:{u:.386,v:.221},
-  eyeLT1:{u:.407,v:.219}, eyeLInnerUpper:{u:.408,v:.221}, eyeLI:{u:.409,v:.223},
-  eyeLInnerLower:{u:.397,v:.2245}, eyeLL2:{u:.385,v:.226},
+  eyeLT1:{u:.407,v:.219}, eyeLI:{u:.409,v:.223}, eyeLL2:{u:.385,v:.226},
   eyeLB:{u:.362,v:.228}, eyeLL1:{u:.345,v:.227},
-  eyeRI:{u:.591,v:.223}, eyeRInnerLower:{u:.6025,v:.2245}, eyeRLI:{u:.614,v:.226},
-  eyeRB:{u:.638,v:.228}, eyeRLO:{u:.655,v:.227}, eyeRO:{u:.660,v:.225},
-  eyeRT2:{u:.641,v:.221}, eyeRT:{u:.613,v:.221}, eyeRT1:{u:.592,v:.219},
-  eyeRInnerUpper:{u:.5915,v:.221}
+  eyeRI:{u:.591,v:.223}, eyeRLI:{u:.614,v:.226}, eyeRB:{u:.638,v:.228},
+  eyeRLO:{u:.655,v:.227}, eyeRO:{u:.660,v:.225}, eyeRT2:{u:.641,v:.221},
+  eyeRT:{u:.613,v:.221}, eyeRT1:{u:.592,v:.219}
 };
 const edited = getClassicEyeAperturePolygons(1024, editedUvPts);
-assert.equal(edited.leftRaw.length, 10, 'Left aperture must include upper/lower inner-canthus anchors');
-assert.equal(edited.rightRaw.length, 10, 'Right aperture must include upper/lower inner-canthus anchors');
-assert.equal(edited.left.length, 40);
-assert.equal(edited.right.length, 40);
+assert.equal(edited.leftRaw.length, 8, 'Left aperture must use eight core eye landmarks');
+assert.equal(edited.rightRaw.length, 8, 'Right aperture must use eight core eye landmarks');
+assert.equal(edited.left.length, 32);
+assert.equal(edited.right.length, 32);
 assert.deepEqual(edited.leftRaw.map(p => [p.x,p.y]), [
   editedUvPts.eyeLO, editedUvPts.eyeLT2, editedUvPts.eyeLT, editedUvPts.eyeLT1,
-  editedUvPts.eyeLInnerUpper, editedUvPts.eyeLI, editedUvPts.eyeLInnerLower,
-  editedUvPts.eyeLL2, editedUvPts.eyeLB, editedUvPts.eyeLL1
+  editedUvPts.eyeLI, editedUvPts.eyeLL2, editedUvPts.eyeLB, editedUvPts.eyeLL1
 ].map(p => [p.u*1024,p.v*1024]));
 assert.deepEqual(edited.rightRaw.map(p => [p.x,p.y]), [
-  editedUvPts.eyeRI, editedUvPts.eyeRInnerLower, editedUvPts.eyeRLI, editedUvPts.eyeRB,
-  editedUvPts.eyeRLO, editedUvPts.eyeRO, editedUvPts.eyeRT2, editedUvPts.eyeRT,
-  editedUvPts.eyeRT1, editedUvPts.eyeRInnerUpper
+  editedUvPts.eyeRI, editedUvPts.eyeRLI, editedUvPts.eyeRB, editedUvPts.eyeRLO,
+  editedUvPts.eyeRO, editedUvPts.eyeRT2, editedUvPts.eyeRT, editedUvPts.eyeRT1
 ].map(p => [p.u*1024,p.v*1024]));
 
 console.log(JSON.stringify({
