@@ -23,4 +23,6 @@ const fitted=fitOrthographicPhotoCamera(mesh,bindings,photoPoints);
 assert.ok(fitted.rmsPx<0.01,'synthetic affine camera should fit exactly');
 assert.equal(fitted.landmarkCount,6);
 assert.equal(fitted.triangleMask[0],1);
+assert.ok(fitted.projected[4*3+2] < fitted.projected[5*3+2],
+  'camera-facing front surface must have smaller depth than the back surface');
 console.log('Native SL orthographic camera calibration tests passed');
