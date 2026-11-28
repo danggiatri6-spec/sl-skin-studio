@@ -3127,7 +3127,9 @@
             }
           };
           ctx.beginPath();ctx.moveTo(upper[0][0],upper[0][1]);curve(upper);curve(lower);ctx.closePath();
-          ctx.fillStyle='rgba(0,0,0,0.72)';ctx.fill();
+          // Keep the source eye fully visible while calibrating its six landmarks.
+          // The black aperture is applied only on the target UV texture, never over
+          // the photograph preview where it would hide the true eyelid/lash boundary.
           ctx.strokeStyle='#34d399';ctx.lineWidth=2.2;ctx.stroke();
         };
         ctx.save();
