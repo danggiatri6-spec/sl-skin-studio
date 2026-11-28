@@ -3751,33 +3751,15 @@
       }
     }
 
-      const statusEl = document.getElementById('threeStatusText');
-      const placeholderEl = document.getElementById('threePlaceholder');
-      placeholderEl.classList.remove('hidden');
-      statusEl.textContent = '正在读取内置的 Linden Lab 经典 Avatar 头部模型...';
-      try {
-        const response = await fetch('./public/models/secondlife-classic/avatar_head.llm', {cache:'no-cache'});
-        if (!response.ok) throw new Error('模型资源尚未部署（HTTP ' + response.status + '）');
-        const buffer = await response.arrayBuffer();
-        const head = parseLindenBinaryMesh(buffer);
-        mountReal3DModel(head, 'Second Life Classic avatar_head.llm');
-        const info = head.userData.llm;
-        document.getElementById('modelInfoText').textContent =
-          'Second Life Classic · ' + info.vertexCount + ' vertices / ' + info.faceCount + ' faces';
-        statusEl.textContent = '已加载官方经典原生头模基础网格；当前为 neutral base，Morph 滑块尚未应用。';
-        setStatus('已加载 Second Life 原生经典头模');
-      } catch (err) {
-        console.error('原生 LLM 头模加载失败:',err);
-        statusEl.textContent = '原生头模加载失败：' + err.message + '。请稍后重新部署，或导入本地 avatar_head.llm。';
-        setStatus('原生 SL 头模加载失败');
-      }
-    }
 
     async function handleLocalModelFile(file) {
       const ext = file.name.split('.').pop().toLowerCase();
       setStatus(`正在加载模型 ${file.name}...`);
       try {
-        if (ext === 'llm') {\n          const buffer = await file.arrayBuffer();\n          mountReal3DModel(parseLindenBinaryMesh(buffer), file.name);\n        } else if (ext === 'dae') {
+        if (ext === 'llm') {
+          const buffer = await file.arrayBuffer();
+          mountReal3DModel(parseLindenBinaryMesh(buffer), file.name);
+        } else if (ext === 'dae') {
           const text = await file.text();
           const parsed = new ColladaLoader().parse(text, '');
           mountReal3DModel(parsed.scene, file.name);
