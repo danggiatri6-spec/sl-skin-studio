@@ -2870,16 +2870,27 @@
         console.warn('Native SL camera projection unavailable; restored fold-safe constrained UV mapping:',state.cameraProjectionDiagnostics);
         return true;
       };
-      clearLegacyWarp();
+      // During eye calibration, keep the bounded eye-only UV result visible.
+      // The full-face camera projection path is intentionally deferred until the
+      // eye anchors and aperture have been visually verified.
+      if (!EYE_FOCUS_ONLY) clearLegacyWarp();
 
-      // FINAL PHOTO PATH: native SL head-surface projection only. Never silently
-      // fall back to the 2D TPS warp, which stretches cheeks and outer-face regions.
-      state.cameraProjectionDiagnostics = {
+      state.cameraProjectionDiagnostics = EYE_FOCUS_ONLY ? {
+        mode: 'eye-only-constrained-uv-preview',
+        reason: 'Visible calibration preview; full-face native camera bake is deferred',
+        mappedPixels: bakeDiag.mappedPixels,
+        eyePatchPixels: eyeFocusPatch?.coveredPixels || 0,
+        anchorConstraintsSatisfied: !!state.landmarkAnchorMetrics?.constraintsSatisfied,
+        foldFree: state.landmarkAnchorMetrics?.foldFree === true
+      } : {
         mode: 'base-template-only-no-native-projection',
         reason: 'Native SL mesh projection has not yet succeeded',
         legacyWarpPixelsDiscarded
       };
-      if (!EYE_FOCUS_ONLY && state.nativeHeadMesh && state.nativeHeadUvBindings && state.photoFaceMaskData) {
+      if (EYE_FOCUS_ONLY) {
+        // Keep the preview in outD/faceRgbBuf/uvMask; do not clear it or require
+        // whole-grid fold safety just to display the eye calibration work area.
+      } else if (state.nativeHeadMesh && state.nativeHeadUvBindings && state.photoFaceMaskData) {
         try {
           const mesh = state.nativeHeadMesh;
           const boundCount = Object.values(state.nativeHeadUvBindings).filter(b => b.found).length;
@@ -2992,10 +3003,10 @@
           };
           console.warn('Native SL camera projection rejected; kept the undistorted base texture:', projectionError);
         }
-      } else {
+      } else if (!EYE_FOCUS_ONLY) {
         restoreLegacyFallback('Native SL head mesh, UV bindings, or photo face mask unavailable');
       }
-      if (state.cameraProjectionDiagnostics?.mode === 'base-template-only-projection-rejected') {
+      if (!EYE_FOCUS_ONLY && state.cameraProjectionDiagnostics?.mode === 'base-template-only-projection-rejected') {
         const restored = restoreLegacyFallback(state.cameraProjectionDiagnostics.reason);
         if (!restored && legacyFallbackSafe === false) {
           state.cameraProjectionDiagnostics.fallbackRejectedReason =
