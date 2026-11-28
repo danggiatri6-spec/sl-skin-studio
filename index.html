@@ -4743,10 +4743,10 @@
         const get = id => {
           const p = uvPts[id];
           if (!p || !Number.isFinite(p.u) || !Number.isFinite(p.v)) throw new Error('缺少眼眶控制点：' + id);
-          return {x:p.u*TEX_SIZE,y:p.v*TEX_SIZE};
+          return {x:p.u*TEX_SIZE,y:(1-p.v)*TEX_SIZE};
         };
         const drawEye = (ids, upper, lowerId) => {
-          const raw=ids.map(get), cx=raw.reduce((s,p)=>s+p.x,0)/raw.length, cy=raw.reduce((s,p)=>s+p.y,0)/raw.length;
+          const raw=ids.map(get);
           // 黑色眼裂蒙版必须严格受 UV 控制点轮廓约束，不允许额外缩放或外扩。
           // 每个曲线端点/控制柄直接取对应 UV 控制点；曲线不会使用控制点包围盒之外的坐标。
           const q=Object.fromEntries(ids.map((id,i)=>[id,{x:raw[i].x,y:raw[i].y}]));
