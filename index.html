@@ -4170,6 +4170,40 @@
     // =========================================================================
     // 12. 文件读取与全套交互事件绑定
     // =========================================================================
+    // Decode a user-selected image without relying on a missing external helper.
+    // createImageBitmap is preferred; HTMLImageElement + object URL is the compatibility fallback.
+    async function loadImageFile(file) {
+      if (!file) throw new Error('没有选择文件');
+      const name = String(file.name || 'image').toLowerCase();
+      const isTga = name.endsWith('.tga');
+      if (isTga) throw new Error('浏览器不能直接解码 TGA。请先转换为 PNG 或 JPG 后导入');
+      const supported = /\\.(png|jpe?g|webp|bmp|gif)$/i.test(name) ||
+        ['image/png','image/jpeg','image/webp','image/bmp','image/gif'].includes(file.type);
+      if (!supported) throw new Error('不支持该图片格式，请使用 PNG、JPG、WEBP 或 BMP');
+      if (typeof createImageBitmap === 'function') {
+        try {
+          const bitmap = await createImageBitmap(file);
+          if (bitmap && bitmap.width > 0 && bitmap.height > 0) return bitmap;
+          if (bitmap && bitmap.close) bitmap.close();
+        } catch (err) {
+          console.warn('createImageBitmap 解码失败，改用 Image 解码:', err);
+        }
+      }
+      const url = URL.createObjectURL(file);
+      try {
+        const image = await new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(new Error('浏览器无法解码图片；请确认文件未损坏，并尝试另存为 PNG/JPG'));
+          img.src = url;
+        });
+        if (!image.naturalWidth || !image.naturalHeight) throw new Error('图片尺寸无效');
+        return image;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+
     async function readImageFile(file, onLoad) {
       try {
         const image = await loadImageFile(file);
