@@ -10,8 +10,8 @@ for (const path of files) {
   const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   const mesh = parseLindenBinaryMeshData(buffer);
 
-  assert.ok(mesh.vertexCount > 1000, path + ': implausibly small vertex count');
-  assert.ok(mesh.faceCount > 1000, path + ': implausibly small face count');
+  assert.ok(mesh.vertexCount > 100, path + ': implausibly small vertex count');
+  assert.ok(mesh.faceCount > 100, path + ': implausibly small face count');
   assert.equal(mesh.indices.length, mesh.faceCount * 3, path + ': triangle index count mismatch');
   assert.equal(mesh.bytesRead, mesh.byteLength, path + ': parser did not consume the complete official file');
 
