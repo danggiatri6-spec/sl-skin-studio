@@ -3633,10 +3633,14 @@
         bakeAllTextures();
         const uvPixels = state.independentUvMaskData.reduce((n, alpha) => n + (alpha > 0.02 ? 1 : 0), 0);
         const diag = state.photoBakeDiagnostics || {};
+        const camera = diag.cameraProjection;
+        const cameraNote = camera?.mode === 'native-sl-head-orthographic-camera-bake'
+          ? `；已启用原生头模相机投影 RMS ${camera.rmsPx}px，覆盖 ${camera.projectedPixels}px`
+          : camera?.reason ? `；相机投影未启用：${camera.reason}` : '；相机投影尚未计算';
         const maskNote = state.photoFaceMaskFallback ? '（使用备用几何蒙版）' : '';
         setStatus(uvPixels > 0
-          ? `UV 烘焙：${uvPixels.toLocaleString()} 像素；源坐标有效 ${diag.inBounds || 0}/${diag.total || 0}；脸部蒙版命中 ${diag.maskHits || 0}；${nativeMeshNote}${maskNote}`
-          : `UV 烘焙为 0：源坐标有效 ${diag.inBounds || 0}/${diag.total || 0}；脸部蒙版命中 ${diag.maskHits || 0}；${nativeMeshNote}；蒙版存在 ${diag.maskReady ? '是' : '否'}`);
+          ? `UV 烘焙：${uvPixels.toLocaleString()} 像素；源坐标有效 ${diag.inBounds || 0}/${diag.total || 0}；脸部蒙版命中 ${diag.maskHits || 0}；${nativeMeshNote}${cameraNote}${maskNote}`
+          : `UV 烘焙为 0：源坐标有效 ${diag.inBounds || 0}/${diag.total || 0}；脸部蒙版命中 ${diag.maskHits || 0}；${nativeMeshNote}${cameraNote}；蒙版存在 ${diag.maskReady ? '是' : '否'}`);
       } catch (err) {
         console.error('照片已载入，但 UV 贴图计算失败:', err);
         renderPhotoSpaceCanvas();
